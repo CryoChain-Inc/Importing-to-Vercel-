@@ -439,3 +439,7 @@ verify_jwt = true
 
 [functions.refund-order]
 verify_jwt = true
+
+# Cron calls this with x-cron-secret and ops with their JWT; the function checks both itself.
+[functions.price-sync]
+verify_jwt = false

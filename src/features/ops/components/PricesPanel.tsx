@@ -6,6 +6,7 @@ import { imageUrl } from '../../../services/catalogueImage';
 import {
   fetchProductsPage,
   savePrice,
+  syncPrices,
   type Category,
   type OpsConfig,
   type Product,
@@ -188,6 +189,8 @@ export function PricesPanel({
     );
   const [form, setForm] = useState<Product | 'new' | null>(null);
   const [priceFor, setPriceFor] = useState<string | null>(null);
+  const [syncNote, setSyncNote] = useState<string | null>(null);
+  const sync = useAction(onChange);
   const target = rows.find((p) => p.id === priceFor);
   const listed = view !== 'categories';
   const empty = !firstLoad && !total && !q && !category;
@@ -205,7 +208,8 @@ export function PricesPanel({
       />
       {listed ? (
         <>
-          {error ? <Banner text={error} /> : null}
+          {error || sync.error ? <Banner text={(error || sync.error)!} /> : null}
+          {syncNote ? <Text style={s.meta}>{syncNote}</Text> : null}
           <View style={s.bar}>
             <View style={s.search}>
               <Input
@@ -217,7 +221,21 @@ export function PricesPanel({
             </View>
             {view === 'products' ? (
               <Button label="Add product" icon="tag" onPress={() => setForm('new')} />
-            ) : null}
+            ) : (
+              <Button
+                label="Update from market"
+                variant="outline"
+                loading={sync.busy}
+                onPress={() =>
+                  sync.run(async () => {
+                    const r = await syncPrices();
+                    setSyncNote(
+                      `${r.applied} updated, ${r.unchanged} unchanged, ${r.skipped} left as they were (set those by hand). Runs automatically every Monday.`,
+                    );
+                  })
+                }
+              />
+            )}
           </View>
           {categories.length ? (
             <ChoiceChips

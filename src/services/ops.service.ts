@@ -382,6 +382,53 @@ export async function savePrice(productId: string, price: number): Promise<void>
   );
 }
 
+export type AiProvider = 'gemini' | 'openai' | 'anthropic';
+export interface PriceSyncSettings {
+  provider: AiProvider;
+  model: string;
+  keySet: boolean;
+}
+
+export async function fetchPriceSyncSettings(): Promise<PriceSyncSettings> {
+  const { data, error } = await supabase.rpc('get_price_sync_settings').single();
+  fail('Could not load price sync settings.')(error);
+  const r = data as { provider: AiProvider; model: string; key_set: boolean };
+  return { provider: r.provider, model: r.model, keySet: r.key_set };
+}
+
+/** The key is write-only: a blank one keeps the stored key, and it is never sent back to the app. */
+export async function savePriceSyncSettings(
+  provider: AiProvider,
+  model: string,
+  key: string,
+): Promise<void> {
+  fail('Could not save price sync settings.')(
+    (
+      await supabase.rpc('set_price_sync_settings', {
+        p_provider: provider,
+        p_model: model,
+        p_key: key,
+      })
+    ).error,
+  );
+}
+
+export interface PriceSyncResult {
+  applied: number;
+  unchanged: number;
+  skipped: number;
+  total: number;
+}
+
+/** Runs the weekly market-price refresh now. Slow (it searches the web), so callers show a busy state. */
+export async function syncPrices(): Promise<PriceSyncResult> {
+  const { data, error } = await supabase.functions.invoke('price-sync', { body: {} });
+  if (!error) return data as PriceSyncResult;
+  const res = (error as { context?: Response }).context;
+  const msg = res ? (await res.json().catch(() => null))?.error : null;
+  throw new Error(msg ?? 'Could not update the prices.');
+}
+
 /** Show or hide a category or product in the public catalogue. */
 export async function setVisibility(
   table: 'categories' | 'products',
