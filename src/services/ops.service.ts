@@ -382,7 +382,7 @@ export async function savePrice(productId: string, price: number): Promise<void>
   );
 }
 
-export type AiProvider = 'gemini' | 'openai' | 'anthropic';
+export type AiProvider = 'gemini' | 'openai' | 'anthropic' | 'groq' | 'openrouter';
 export interface PriceSyncSettings {
   provider: AiProvider;
   model: string;
@@ -418,6 +418,7 @@ export interface PriceSyncResult {
   unchanged: number;
   skipped: number;
   total: number;
+  reasons: string[];
 }
 
 /** Runs the weekly market-price refresh now. Slow (it searches the web), so callers show a busy state. */

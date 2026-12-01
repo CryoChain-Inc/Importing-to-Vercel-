@@ -37,9 +37,11 @@ async function authorised(req: Request) {
 type Cfg = { provider: string; model: string; api_key: string };
 
 const DEFAULT_MODEL: Record<string, string> = {
-  gemini: 'gemini-2.5-flash',
+  gemini: 'gemini-3.8-flash',
   openai: 'gpt-4.1-mini',
   anthropic: 'claude-sonnet-5-5',
+  groq: 'groq/compound',
+  openrouter: 'openai/gpt-4.1-mini',
 };
 
 /** Provider, model and key from ops Settings; falls back to the GEMINI_API_KEY secret. The key is never returned or logged. */
@@ -62,8 +64,13 @@ async function complete(cfg: Cfg, prompt: string): Promise<string> {
       body: JSON.stringify(body),
     });
     if (!res.ok) {
-      const msg = (await res.text()).split(cfg.api_key).join('***').slice(0, 200);
-      throw new Error(`${cfg.provider} ${res.status}: ${msg}`);
+      const text = (await res.text()).split(cfg.api_key).join('***');
+      // Google/OpenAI/Anthropic all put the human-readable reason in error.message; fall back to raw text.
+      let msg = text;
+      try {
+        msg = JSON.parse(text)?.error?.message ?? text;
+      } catch { /* not JSON */ }
+      throw new Error(`${cfg.provider} ${cfg.model} ${res.status}: ${msg.replace(/\s+/g, ' ').slice(0, 300)}`);
     }
     return await res.json();
   };
@@ -77,6 +84,21 @@ async function complete(cfg: Cfg, prompt: string): Promise<string> {
       .flatMap((o: any) => o.content ?? [])
       .map((c: any) => c.text ?? '')
       .join('');
+  }
+  if (cfg.provider === 'groq' || cfg.provider === 'openrouter') {
+    // Both speak OpenAI chat completions. Groq's compound models search the web by themselves;
+    // OpenRouter needs its web plugin.
+    const groq = cfg.provider === 'groq';
+    const b = await post(
+      groq ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://openrouter.ai/api/v1/chat/completions',
+      { Authorization: `Bearer ${cfg.api_key}` },
+      {
+        model: cfg.model,
+        messages: [{ role: 'user', content: prompt }],
+        ...(groq ? {} : { plugins: [{ id: 'web' }] }),
+      },
+    );
+    return b.choices?.[0]?.message?.content ?? '';
   }
   if (cfg.provider === 'anthropic') {
     const b = await post(
@@ -190,5 +212,12 @@ Deno.serve(async (req) => {
     }
   }
   if (log.length) await db.from('price_sync_log').insert(log);
-  return json({ ...counts, total: items.length });
+  // Why items were skipped, most common first, so the Prices screen can show it instead of a bare count.
+  const why: Record<string, number> = {};
+  for (const l of log) if (l.note) why[String(l.note)] = (why[String(l.note)] ?? 0) + 1;
+  const reasons = Object.entries(why)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([note, n]) => `${note} (${n})`);
+  return json({ ...counts, total: items.length, reasons });
 });

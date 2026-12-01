@@ -12,9 +12,11 @@ import { fonts, useThemedStyles, type ColorToken } from '../../../theme';
 import { useAction } from './useAction';
 
 const PROVIDERS: Record<string, { id: AiProvider; model: string }> = {
-  Gemini: { id: 'gemini', model: 'gemini-2.5-flash' },
+  Gemini: { id: 'gemini', model: 'gemini-3.8-flash' },
   OpenAI: { id: 'openai', model: 'gpt-4.1-mini' },
   Anthropic: { id: 'anthropic', model: 'claude-sonnet-5-5' },
+  Groq: { id: 'groq', model: 'groq/compound' },
+  OpenRouter: { id: 'openrouter', model: 'openai/gpt-4.1-mini' },
 };
 const label = (id: AiProvider) => Object.keys(PROVIDERS).find((k) => PROVIDERS[k].id === id)!;
 

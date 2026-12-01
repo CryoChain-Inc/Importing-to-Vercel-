@@ -230,7 +230,8 @@ export function PricesPanel({
                   sync.run(async () => {
                     const r = await syncPrices();
                     setSyncNote(
-                      `${r.applied} updated, ${r.unchanged} unchanged, ${r.skipped} left as they were (set those by hand). Runs automatically every Monday.`,
+                      `${r.applied} updated, ${r.unchanged} unchanged, ${r.skipped} left as they were (set those by hand). Runs automatically every Monday.` +
+                        (r.reasons.length ? ` Why: ${r.reasons.join('; ')}` : ''),
                     );
                   })
                 }
