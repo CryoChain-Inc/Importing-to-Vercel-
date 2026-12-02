@@ -1,11 +1,12 @@
 // Weekly Ghana market-price refresh for every active product.
 //   Cron (pg_cron + pg_net) sends x-cron-secret = PRICE_SYNC_SECRET; ops can also run it from the Prices screen.
-// Gemini searches the web (Google Search grounding) and returns a retail price per product unit with the sources it used.
+// An AI provider with web search returns a retail price per product unit with the sources it used.
+// Providers come from an ordered chain in Settings; if one fails the next takes over (see ask()).
 // A price is only written when it has 2+ sources and moves by no more than MAX_MOVE; everything else is logged and left alone.
 import { admin, asCaller, cors, json } from '../_shared/paystack.ts';
 
 const db = admin();
-const BATCH = 12;
+const BATCH = 8;
 const MAX_MOVE = 0.4;
 const MIN_SOURCES = 2;
 // Preferred sources, from the project's research sheets. Search can't be restricted to them, so they steer the prompt.
@@ -34,7 +35,7 @@ async function authorised(req: Request) {
   return me?.role === 'ops' ? ('manual' as const) : null;
 }
 
-type Cfg = { provider: string; model: string; api_key: string };
+type Cfg = { id: string | null; provider: string; model: string; api_key: string };
 
 const DEFAULT_MODEL: Record<string, string> = {
   gemini: 'gemini-3.8-flash',
@@ -44,16 +45,21 @@ const DEFAULT_MODEL: Record<string, string> = {
   openrouter: 'openai/gpt-4.1-mini',
 };
 
-/** Provider, model and key from ops Settings; falls back to the GEMINI_API_KEY secret. The key is never returned or logged. */
-async function config(): Promise<Cfg | null> {
-  const { data } = await db.rpc('price_sync_config').single();
-  const c = data as { provider: string; model: string; api_key: string | null } | null;
-  if (c?.api_key) return { provider: c.provider, model: c.model, api_key: c.api_key };
+/** Enabled providers from ops Settings, in order, then the GEMINI_API_KEY secret as a last resort. Keys are never returned or logged. */
+async function chain(): Promise<Cfg[]> {
+  const { data } = await db.rpc('price_sync_chain');
+  const list = ((data ?? []) as Cfg[]).filter((c) => c.api_key);
   const env = Deno.env.get('GEMINI_API_KEY');
-  return env
-    ? { provider: 'gemini', model: Deno.env.get('GEMINI_MODEL') ?? DEFAULT_MODEL.gemini, api_key: env }
-    : null;
+  if (env)
+    list.push({
+      id: null,
+      provider: 'gemini',
+      model: Deno.env.get('GEMINI_MODEL') ?? DEFAULT_MODEL.gemini,
+      api_key: env,
+    });
+  return list;
 }
+
 
 /** One web-search-grounded completion; returns the model's text. */
 async function complete(cfg: Cfg, prompt: string): Promise<string> {
@@ -125,7 +131,45 @@ async function complete(cfg: Cfg, prompt: string): Promise<string> {
   return (b.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? '').join('');
 }
 
-async function ask(cfg: Cfg, items: Item[]): Promise<Quote[]> {
+/** Asks the first working provider; on any failure (HTTP error, quota, bad reply) the next one takes over.
+ *  Each outcome is saved straight away so Settings shows it even if the run is cut off later. */
+async function ask(cfgs: Cfg[], items: Item[]): Promise<{ quotes: Quote[]; cfg: Cfg }> {
+  const errors: string[] = [];
+  for (const cfg of cfgs) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const quotes = await askOne(cfg, items);
+        await record(cfg, null);
+        return { quotes, cfg };
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : 'Lookup failed.';
+        // Per-minute rate limit (e.g. Groq free tier, which the cron's back-to-back batches hit): wait it out once
+        // before giving up on this provider. Providers say "try again in 21.66s".
+        const wait = / 429: /.test(msg) ? Number(msg.match(/try again in ([\d.]+)s/)?.[1]) : NaN;
+        if (attempt === 0 && wait > 0 && wait <= 30) {
+          await new Promise((r) => setTimeout(r, (wait + 1) * 1000));
+          continue;
+        }
+        await record(cfg, msg);
+        errors.push(msg);
+        break;
+      }
+    }
+  }
+  throw new Error(errors.join(' → ').slice(0, 600));
+}
+
+/** Remembers what a provider last did. The env-secret fallback has no row. */
+async function record(cfg: Cfg, error: string | null) {
+  if (!cfg.id) return;
+  const now = new Date().toISOString();
+  await db
+    .from('price_sync_providers')
+    .update(error ? { last_error: error.slice(0, 300), last_error_at: now } : { last_ok_at: now, last_error: null, last_error_at: null })
+    .eq('id', cfg.id);
+}
+
+async function askOne(cfg: Cfg, items: Item[]): Promise<Quote[]> {
   const list = items
     .map(
       (i) =>
@@ -147,18 +191,43 @@ Reply with ONLY a JSON array, no prose, no code fence:
   return JSON.parse(match[0]);
 }
 
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
+
+// One call = one batch of products, so no single request runs long enough to hit the compute limit.
+//   { offset }  prices for products [offset, offset + BATCH); the app calls again with `next` until `done`.
+//   { test }    checks one provider (id) with a small search and records the result.
+//   {}          the weekly cron: does the first batch, then calls itself for the rest.
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
   const trigger = await authorised(req);
   if (!trigger) return json({ error: 'Ops only.' }, 403);
-  const cfg = await config();
-  if (!cfg) return json({ error: 'No AI key set. Add one in Settings → Price sync.' }, 503);
+  const cfgs = await chain();
+  if (!cfgs.length) return json({ error: 'No AI key set. Add one in Settings → Price sync.' }, 503);
+  const body = await req.json().catch(() => ({}));
 
+  if (body?.test) {
+    const cfg = cfgs.find((c) => c.id === body.test);
+    if (!cfg) return json({ error: 'Turn this provider on to test it.' }, 404);
+    const t0 = Date.now();
+    try {
+      const text = await complete(cfg, 'Search the web and answer in one short line: the typical price of 1 kg of tomatoes in Accra, Ghana, in GH₵.');
+      if (!text.trim()) throw new Error(`${cfg.provider} ${cfg.model}: empty reply`);
+      await record(cfg, null);
+      return json({ ok: true, ms: Date.now() - t0 });
+    } catch (e) {
+      const error = e instanceof Error ? e.message : 'Test failed.';
+      await record(cfg, error);
+      return json({ ok: false, ms: Date.now() - t0, error });
+    }
+  }
+
+  const offset = Math.max(0, Math.floor(Number(body?.offset)) || 0);
   const { data: products, error } = await db
     .from('products')
     .select('id, name, unit, categories(name), product_prices(price)')
-    .eq('active', true);
+    .eq('active', true)
+    .order('id');
   if (error) return json({ error: error.message }, 500);
   const items: Item[] = (products ?? []).map((p: any) => ({
     id: p.id,
@@ -167,57 +236,79 @@ Deno.serve(async (req) => {
     category: p.categories?.name ?? '',
     price: p.product_prices?.price == null ? null : Number(p.product_prices.price),
   }));
+  const batch = items.slice(offset, offset + BATCH);
+  const next = offset + batch.length;
+  const done = next >= items.length;
+
+  let quotes: Quote[] = [];
+  let used: Cfg | null = null;
+  let failure: string | null = null;
+  try {
+    ({ quotes, cfg: used } = await ask(cfgs, batch));
+  } catch (e) {
+    failure = e instanceof Error ? e.message : 'Lookup failed.';
+  }
 
   const counts = { applied: 0, unchanged: 0, skipped: 0 };
   const log: Record<string, unknown>[] = [];
-  for (let i = 0; i < items.length; i += BATCH) {
-    const batch = items.slice(i, i + BATCH);
-    let quotes: Quote[] = [];
-    let failure: string | null = null;
-    try {
-      quotes = await ask(cfg, batch);
-    } catch (e) {
-      failure = e instanceof Error ? e.message : 'Lookup failed.';
-    }
-    for (const item of batch) {
-      const q = quotes.find((x) => x.id === item.id);
-      const price = q?.price == null ? null : Math.round(Number(q.price) * 100) / 100;
-      const sources = (q?.sources ?? []).map(String).slice(0, 6);
-      let outcome: 'applied' | 'unchanged' | 'skipped' = 'skipped';
-      let note: string | null = failure;
-      if (!failure) {
-        if (!price || !(price > 0 && price <= 100000)) note = 'No trustworthy price found.';
-        else if (sources.length < MIN_SOURCES) note = `Only ${sources.length} source found.`;
-        else if (item.price && Math.abs(price - item.price) / item.price > MAX_MOVE)
-          note = `Moves more than ${MAX_MOVE * 100}% (found GH₵${price}); set it by hand if right.`;
-        else if (price === item.price) outcome = 'unchanged';
+  const changes: { name: string; old: number | null; new: number }[] = [];
+  for (const item of batch) {
+    const q = quotes.find((x) => x.id === item.id);
+    const price = q?.price == null ? null : Math.round(Number(q.price) * 100) / 100;
+    const sources = (q?.sources ?? []).map(String).slice(0, 6);
+    let outcome: 'applied' | 'unchanged' | 'skipped' = 'skipped';
+    let note: string | null = failure;
+    if (!failure) {
+      if (!price || !(price > 0 && price <= 100000)) note = 'No trustworthy price found.';
+      else if (sources.length < MIN_SOURCES) note = `Only ${sources.length} source found.`;
+      else if (item.price && Math.abs(price - item.price) / item.price > MAX_MOVE)
+        note = `Moves more than ${MAX_MOVE * 100}% (found GH₵${price}); set it by hand if right.`;
+      else if (price === item.price) outcome = 'unchanged';
+      else {
+        const { error: e } = await db
+          .from('product_prices')
+          .upsert({ product_id: item.id, price }, { onConflict: 'product_id' });
+        if (e) note = e.message;
         else {
-          const { error: e } = await db
-            .from('product_prices')
-            .upsert({ product_id: item.id, price }, { onConflict: 'product_id' });
-          if (e) note = e.message;
-          else outcome = 'applied';
+          outcome = 'applied';
+          changes.push({ name: item.name, old: item.price, new: price });
         }
       }
-      counts[outcome]++;
-      log.push({
-        trigger,
-        product_id: item.id,
-        old_price: item.price,
-        new_price: outcome === 'applied' ? price : null,
-        outcome,
-        note,
-        sources,
-      });
     }
+    counts[outcome]++;
+    log.push({
+      trigger,
+      product_id: item.id,
+      old_price: item.price,
+      new_price: outcome === 'applied' ? price : null,
+      outcome,
+      note,
+      sources,
+    });
   }
   if (log.length) await db.from('price_sync_log').insert(log);
-  // Why items were skipped, most common first, so the Prices screen can show it instead of a bare count.
+
+  // The cron has no app to drive it: hand the next batch to a fresh invocation.
+  if (trigger === 'cron' && !done) {
+    EdgeRuntime.waitUntil(
+      fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/price-sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-cron-secret': Deno.env.get('PRICE_SYNC_SECRET')! },
+        body: JSON.stringify({ offset: next }),
+      }).catch(() => undefined),
+    );
+  }
   const why: Record<string, number> = {};
   for (const l of log) if (l.note) why[String(l.note)] = (why[String(l.note)] ?? 0) + 1;
-  const reasons = Object.entries(why)
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
-    .map(([note, n]) => `${note} (${n})`);
-  return json({ ...counts, total: items.length, reasons });
+  return json({
+    ...counts,
+    total: items.length,
+    next,
+    done,
+    provider: used?.provider ?? null,
+    model: used?.model ?? null,
+    failure,
+    changes,
+    reasons: Object.entries(why).map(([note, n]) => `${note} (${n})`),
+  });
 });

@@ -7,6 +7,7 @@ import {
   fetchProductsPage,
   savePrice,
   syncPrices,
+  type PriceSyncProgress,
   type Category,
   type OpsConfig,
   type Product,
@@ -17,6 +18,8 @@ import type { PageProps } from '../useOpsLocation';
 import { CategoriesSection, ProductForm, ProductList } from './CatalogueSections';
 import { ListRowsSkeleton, PriceCardsSkeleton } from './CatalogueSkeletons';
 import { Empty, Pager, UnderlineTabs, useServerPage } from './OpsBits';
+import { PriceSyncHistory } from './PriceSyncHistory';
+import { PriceSyncRun } from './PriceSyncRun';
 import { Sheet } from './Sheet';
 import { useAction } from './useAction';
 
@@ -189,7 +192,7 @@ export function PricesPanel({
     );
   const [form, setForm] = useState<Product | 'new' | null>(null);
   const [priceFor, setPriceFor] = useState<string | null>(null);
-  const [syncNote, setSyncNote] = useState<string | null>(null);
+  const [syncRun, setSyncRun] = useState<PriceSyncProgress | null>(null);
   const sync = useAction(onChange);
   const target = rows.find((p) => p.id === priceFor);
   const listed = view !== 'categories';
@@ -209,7 +212,8 @@ export function PricesPanel({
       {listed ? (
         <>
           {error || sync.error ? <Banner text={(error || sync.error)!} /> : null}
-          {syncNote ? <Text style={s.meta}>{syncNote}</Text> : null}
+          {syncRun ? <PriceSyncRun run={syncRun} onClose={() => setSyncRun(null)} /> : null}
+          {view === 'prices' ? <PriceSyncHistory refreshKey={syncRun?.finished} /> : null}
           <View style={s.bar}>
             <View style={s.search}>
               <Input
@@ -228,11 +232,8 @@ export function PricesPanel({
                 loading={sync.busy}
                 onPress={() =>
                   sync.run(async () => {
-                    const r = await syncPrices();
-                    setSyncNote(
-                      `${r.applied} updated, ${r.unchanged} unchanged, ${r.skipped} left as they were (set those by hand). Runs automatically every Monday.` +
-                        (r.reasons.length ? ` Why: ${r.reasons.join('; ')}` : ''),
-                    );
+                    setSyncRun(null);
+                    await syncPrices(setSyncRun);
                   })
                 }
               />

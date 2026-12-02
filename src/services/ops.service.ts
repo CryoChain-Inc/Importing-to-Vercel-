@@ -383,51 +383,182 @@ export async function savePrice(productId: string, price: number): Promise<void>
 }
 
 export type AiProvider = 'gemini' | 'openai' | 'anthropic' | 'groq' | 'openrouter';
-export interface PriceSyncSettings {
+/** One link in the price-sync chain. The first enabled one runs; the rest take over in order if it fails. */
+export interface PriceSyncProvider {
+  id: string;
   provider: AiProvider;
   model: string;
-  keySet: boolean;
+  enabled: boolean;
+  /** Last 4 characters of the key, to tell keys apart. The full key is never sent to the app. */
+  keyHint: string;
+  lastOkAt: string | null;
+  lastError: string | null;
+  lastErrorAt: string | null;
 }
 
-export async function fetchPriceSyncSettings(): Promise<PriceSyncSettings> {
-  const { data, error } = await supabase.rpc('get_price_sync_settings').single();
-  fail('Could not load price sync settings.')(error);
-  const r = data as { provider: AiProvider; model: string; key_set: boolean };
-  return { provider: r.provider, model: r.model, keySet: r.key_set };
+export async function fetchPriceSyncChain(): Promise<PriceSyncProvider[]> {
+  const { data, error } = await supabase.rpc('get_price_sync_chain');
+  fail('Could not load price sync providers.')(error);
+  return ((data ?? []) as Record<string, any>[]).map((r) => ({
+    id: r.id,
+    provider: r.provider,
+    model: r.model,
+    enabled: r.enabled,
+    keyHint: r.key_hint ?? '',
+    lastOkAt: r.last_ok_at,
+    lastError: r.last_error,
+    lastErrorAt: r.last_error_at,
+  }));
 }
 
-/** The key is write-only: a blank one keeps the stored key, and it is never sent back to the app. */
-export async function savePriceSyncSettings(
-  provider: AiProvider,
-  model: string,
-  key: string,
-): Promise<void> {
-  fail('Could not save price sync settings.')(
-    (
-      await supabase.rpc('set_price_sync_settings', {
-        p_provider: provider,
-        p_model: model,
-        p_key: key,
-      })
-    ).error,
-  );
+/** No id adds a provider to the end of the chain (key required). A blank key keeps the stored one. */
+export async function savePriceSyncProvider(p: {
+  id?: string;
+  provider: AiProvider;
+  model: string;
+  key: string;
+  enabled: boolean;
+}): Promise<void> {
+  const { error } = await supabase.rpc('save_price_sync_provider', {
+    p_id: p.id ?? null,
+    p_provider: p.provider,
+    p_model: p.model,
+    p_key: p.key,
+    p_enabled: p.enabled,
+  });
+  if (error) throw new Error(error.message.includes('key is required') ? error.message : 'Could not save the provider.');
 }
 
-export interface PriceSyncResult {
+export async function removePriceSyncProvider(id: string): Promise<void> {
+  fail('Could not remove the provider.')((await supabase.rpc('remove_price_sync_provider', { p_id: id })).error);
+}
+
+/** ids is the whole chain in its new order. */
+export async function reorderPriceSyncProviders(ids: string[]): Promise<void> {
+  fail('Could not reorder the providers.')((await supabase.rpc('reorder_price_sync_providers', { p_ids: ids })).error);
+}
+
+export interface PriceChange {
+  name: string;
+  old: number | null;
+  new: number;
+}
+
+/** Where a price-sync run stands. `error` is set when the run stopped early; what was done before it is kept. */
+export interface PriceSyncProgress {
+  checked: number;
+  total: number;
   applied: number;
   unchanged: number;
   skipped: number;
-  total: number;
+  /** The provider that answered the latest batch, or null if every provider failed on it. */
+  provider: AiProvider | null;
+  model: string | null;
+  changes: PriceChange[];
   reasons: string[];
+  error: string | null;
+  finished: boolean;
 }
 
-/** Runs the weekly market-price refresh now. Slow (it searches the web), so callers show a busy state. */
-export async function syncPrices(): Promise<PriceSyncResult> {
-  const { data, error } = await supabase.functions.invoke('price-sync', { body: {} });
-  if (!error) return data as PriceSyncResult;
+/** Calls the price-sync function once and returns its JSON body, or throws with the server's reason. */
+async function callPriceSync(body: Record<string, unknown>): Promise<any> {
+  const { data, error } = await supabase.functions.invoke('price-sync', { body });
+  if (!error) return data;
   const res = (error as { context?: Response }).context;
-  const msg = res ? (await res.json().catch(() => null))?.error : null;
-  throw new Error(msg ?? 'Could not update the prices.');
+  const j = res ? await res.json().catch(() => null) : null;
+  if (j?.code === 'WORKER_RESOURCE_LIMIT')
+    throw new Error('The server ran out of compute on this step. Try again, or switch to a faster model.');
+  throw new Error(j?.error ?? j?.message ?? 'Could not update the prices.');
+}
+
+/**
+ * Runs the market-price refresh now, a few products per call so no single request runs long.
+ * onProgress fires after every step; the final state is returned and never throws.
+ */
+export async function syncPrices(onProgress: (p: PriceSyncProgress) => void): Promise<PriceSyncProgress> {
+  const p: PriceSyncProgress = {
+    checked: 0, total: 0, applied: 0, unchanged: 0, skipped: 0,
+    provider: null, model: null, changes: [], reasons: [], error: null, finished: false,
+  };
+  const why = new Map<string, number>();
+  let offset = 0;
+  try {
+    for (;;) {
+      const r = await callPriceSync({ offset });
+      p.total = r.total;
+      p.checked = r.next;
+      p.applied += r.applied;
+      p.unchanged += r.unchanged;
+      p.skipped += r.skipped;
+      p.provider = r.provider;
+      p.model = r.model;
+      p.changes = [...p.changes, ...r.changes];
+      for (const line of r.reasons as string[]) {
+        const m = line.match(/^(.*) \((\d+)\)$/);
+        const k = m ? m[1] : line;
+        why.set(k, (why.get(k) ?? 0) + (m ? Number(m[2]) : 1));
+      }
+      p.reasons = [...why].sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k, n]) => `${k} (${n})`);
+      if (r.done || r.next <= offset) break;
+      offset = r.next;
+      onProgress({ ...p });
+    }
+  } catch (e) {
+    p.error = e instanceof Error ? e.message : 'Could not update the prices.';
+  }
+  p.finished = true;
+  onProgress({ ...p });
+  return p;
+}
+
+/** One past price-sync run (a cron run or a manual one), rebuilt from the per-product log. */
+export interface PriceSyncHistoryRun {
+  at: string;
+  trigger: 'cron' | 'manual';
+  applied: number;
+  unchanged: number;
+  skipped: number;
+  changes: PriceChange[];
+}
+
+/** The latest runs, newest first. A run is a stretch of log rows from one trigger with no gap over 10 minutes. */
+export async function fetchPriceSyncRuns(limit = 5): Promise<PriceSyncHistoryRun[]> {
+  const { data, error } = await supabase
+    .from('price_sync_log')
+    .select('run_at, trigger, outcome, old_price, new_price, products(name)')
+    .order('run_at', { ascending: false })
+    .limit(1500);
+  fail('Could not load the price update history.')(error);
+  const runs: PriceSyncHistoryRun[] = [];
+  let last = 0;
+  for (const r of (data ?? []) as any[]) {
+    const t = Date.parse(r.run_at);
+    let run = runs[runs.length - 1];
+    if (!run || run.trigger !== r.trigger || last - t > 10 * 60_000) {
+      if (runs.length === limit) break;
+      run = { at: r.run_at, trigger: r.trigger, applied: 0, unchanged: 0, skipped: 0, changes: [] };
+      runs.push(run);
+    }
+    last = t;
+    run.at = r.run_at; // rows come newest first, so this ends on the run's start
+    run[r.outcome as 'applied' | 'unchanged' | 'skipped']++;
+    if (r.outcome === 'applied')
+      run.changes.push({
+        name: r.products?.name ?? 'Product',
+        old: r.old_price == null ? null : Number(r.old_price),
+        new: Number(r.new_price),
+      });
+  }
+  return runs;
+}
+
+/** Sends one small web-search question through a single provider and records whether it worked. */
+export async function testPriceSyncProvider(id: string): Promise<{ ok: boolean; ms: number; error?: string }> {
+  try {
+    return await callPriceSync({ test: id });
+  } catch (e) {
+    return { ok: false, ms: 0, error: e instanceof Error ? e.message : 'Test failed.' };
+  }
 }
 
 /** Show or hide a category or product in the public catalogue. */
