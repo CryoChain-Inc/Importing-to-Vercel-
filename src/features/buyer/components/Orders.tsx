@@ -356,7 +356,7 @@ function OrderDetail({
   const [confirmCancel, setConfirmCancel] = useState(false);
   // Paid orders can be cancelled until the driver reaches the first farm; the server has the final say.
   const [asked, setQuote] = useState<CancelQuote | null>(null);
-  const canAsk = o.state === 'paid' && !deliveredAt && o.progress.pickupsDone === 0;
+  const canAsk = o.state === 'paid' && !deliveredAt && o.progress.pickupsDone === 0 && !o.pickupArrived;
   useEffect(() => {
     if (canAsk) fetchCancelQuote(o.id).then(setQuote, () => setQuote(null));
   }, [canAsk, o.id]);

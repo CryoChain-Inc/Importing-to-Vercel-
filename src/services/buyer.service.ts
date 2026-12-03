@@ -23,6 +23,8 @@ export interface Order {
   paidAt: string | null;
   /** Service charge kept when the buyer cancelled a paid order; null otherwise. */
   cancelFee: number | null;
+  /** A driver has reached a farm for this order, so it can no longer be cancelled. */
+  pickupArrived: boolean;
   items: OrderItem[];
   deliveryAddress: string;
   /** Money owed back for produce that could not be supplied. */
@@ -178,7 +180,7 @@ export async function fetchOrders(limit = ORDERS_PAGE, offset = 0): Promise<Orde
     supabase
       .from('orders')
       .select(
-        'id, code, amount, state, created_at, paid_at, cancel_fee, delivery_address, order_items(unit, kg, line_total, products(name)), payments(status, created_at), refunds(amount, status)',
+        'id, code, amount, state, created_at, paid_at, cancel_fee, pickup_arrived_at, delivery_address, order_items(unit, kg, line_total, products(name)), payments(status, created_at), refunds(amount, status)',
       )
       .order('created_at', { ascending: false })
       .range(offset, offset + limit - 1),
@@ -195,6 +197,7 @@ export async function fetchOrders(limit = ORDERS_PAGE, offset = 0): Promise<Orde
     createdAt: r.created_at,
     paidAt: r.paid_at,
     cancelFee: r.cancel_fee == null ? null : Number(r.cancel_fee),
+    pickupArrived: r.pickup_arrived_at != null,
     progress: {
       pickupsTotal: stops.get(r.id)?.pickups_total ?? 0,
       pickupsDone: stops.get(r.id)?.pickups_done ?? 0,
