@@ -382,7 +382,7 @@ export async function savePrice(productId: string, price: number): Promise<void>
   );
 }
 
-export type AiProvider = 'gemini' | 'openai' | 'anthropic' | 'groq' | 'openrouter';
+export type AiProvider = 'gemini' | 'openai' | 'anthropic' | 'groq' | 'openrouter' | 'perplexity';
 /** One link in the price-sync chain. The first enabled one runs; the rest take over in order if it fails. */
 export interface PriceSyncProvider {
   id: string;
@@ -519,36 +519,48 @@ export interface PriceSyncHistoryRun {
   unchanged: number;
   skipped: number;
   changes: PriceChange[];
+  /** Sites the AI said it used for the prices it applied, most cited first. */
+  sources: string[];
 }
 
 /** The latest runs, newest first. A run is a stretch of log rows from one trigger with no gap over 10 minutes. */
-export async function fetchPriceSyncRuns(limit = 5): Promise<PriceSyncHistoryRun[]> {
+export async function fetchPriceSyncRuns(limit = 2): Promise<PriceSyncHistoryRun[]> {
   const { data, error } = await supabase
     .from('price_sync_log')
-    .select('run_at, trigger, outcome, old_price, new_price, products(name)')
+    .select('run_at, trigger, outcome, old_price, new_price, sources, products(name)')
     .order('run_at', { ascending: false })
     .limit(1500);
   fail('Could not load the price update history.')(error);
   const runs: PriceSyncHistoryRun[] = [];
+  const tallies = new Map<PriceSyncHistoryRun, Map<string, number>>();
+  let tally = new Map<string, number>();
   let last = 0;
   for (const r of (data ?? []) as any[]) {
     const t = Date.parse(r.run_at);
     let run = runs[runs.length - 1];
     if (!run || run.trigger !== r.trigger || last - t > 10 * 60_000) {
       if (runs.length === limit) break;
-      run = { at: r.run_at, trigger: r.trigger, applied: 0, unchanged: 0, skipped: 0, changes: [] };
+      run = { at: r.run_at, trigger: r.trigger, applied: 0, unchanged: 0, skipped: 0, changes: [], sources: [] };
       runs.push(run);
+      tally = new Map();
+      tallies.set(run, tally);
     }
     last = t;
     run.at = r.run_at; // rows come newest first, so this ends on the run's start
     run[r.outcome as 'applied' | 'unchanged' | 'skipped']++;
-    if (r.outcome === 'applied')
+    if (r.outcome === 'applied') {
+      for (const src of r.sources ?? []) {
+        const h = String(src).replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0].toLowerCase(); // older rows hold full URLs
+        tally.set(h, (tally.get(h) ?? 0) + 1);
+      }
       run.changes.push({
         name: r.products?.name ?? 'Product',
         old: r.old_price == null ? null : Number(r.old_price),
         new: Number(r.new_price),
       });
+    }
   }
+  for (const [run, t] of tallies) run.sources = [...t].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => k);
   return runs;
 }
 

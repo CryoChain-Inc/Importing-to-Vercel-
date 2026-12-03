@@ -8,7 +8,7 @@ import { ChangeList } from './PriceSyncRun';
 const when = (iso: string) =>
   new Date(iso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
-/** The last few price updates, the Monday automatic ones and manual ones, with every price each one changed. */
+/** The last two price updates, the Monday automatic ones and manual ones, with every price each one changed. */
 export function PriceSyncHistory({ refreshKey }: { refreshKey: unknown }) {
   const s = useThemedStyles(styles);
   const { colors } = useTheme();
@@ -50,7 +50,10 @@ export function PriceSyncHistory({ refreshKey }: { refreshKey: unknown }) {
           </Pressable>
           {open === i ? (
             r.changes.length ? (
-              <ChangeList changes={r.changes} />
+              <>
+                <ChangeList changes={r.changes} />
+                {r.sources.length ? <Text style={s.meta}>Sources: {r.sources.join(', ')}</Text> : null}
+              </>
             ) : (
               <Text style={s.meta}>No prices changed in this update.</Text>
             )

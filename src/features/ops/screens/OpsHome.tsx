@@ -21,6 +21,7 @@ import { FarmersPanel } from '../components/FarmersPanel';
 import { PaymentsPanel } from '../components/PaymentsPanel';
 import { PayoutsPanel } from '../components/PayoutsPanel';
 import { PricesPanel } from '../components/PricesPanel';
+import { PriceSyncSettings } from '../components/PriceSyncSettings';
 import { RefundsPanel } from '../components/RefundsPanel';
 import { DecisionsPanel } from '../components/DecisionsPanel';
 import { FleetPanel } from '../components/FleetPanel';
@@ -62,6 +63,10 @@ const TITLES: Record<string, [string, string]> = {
     'Categories, products, images and the farmer and buyer price for each.',
   ],
   team: ['Team', 'Drivers and operations staff.'],
+  ai: [
+    'AI models',
+    'The models that look up market prices. If one fails, the next one takes over.',
+  ],
   settings: [
     'Settings',
     'Temperature limits, pricing, support contact, and how trucks are dispatched and timed.',
@@ -204,6 +209,7 @@ export function OpsHome({ account }: { account: Account }) {
       title: 'Admin',
       items: [
         { key: 'team', label: 'Team', icon: 'shield' },
+        { key: 'ai', label: 'AI models', icon: 'message' },
         { key: 'settings', label: 'Settings', icon: 'sliders' },
       ],
     },
@@ -287,6 +293,7 @@ export function OpsHome({ account }: { account: Account }) {
             />
           ) : null}
           {tab === 'team' ? <TeamPanel team={data.team} onChange={load} /> : null}
+          {tab === 'ai' ? <PriceSyncSettings /> : null}
           {tab === 'settings' ? (
             <>
               <ConfigPanel config={data.config} onChange={load} />

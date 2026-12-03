@@ -14,7 +14,6 @@ import {
 } from '../../../data/countries';
 import { PhoneField } from '../../auth/components/PhoneField';
 import { EMAIL_MAX, isEmail } from '../../../utils/format';
-import { PriceSyncSettings } from './PriceSyncSettings';
 import { useAction } from './useAction';
 
 const blank = (v: string) => v.trim() === '';
@@ -289,7 +288,6 @@ export function ConfigPanel({
           </View>
         </Card>
       </View>
-      <PriceSyncSettings />
     </View>
   );
 }

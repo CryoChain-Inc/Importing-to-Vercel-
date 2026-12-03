@@ -11,6 +11,7 @@ const NAME: Record<AiProvider, string> = {
   anthropic: 'Anthropic',
   groq: 'Groq',
   openrouter: 'OpenRouter',
+  perplexity: 'Perplexity',
 };
 const SHOWN = 12;
 

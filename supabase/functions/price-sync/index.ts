@@ -43,6 +43,7 @@ const DEFAULT_MODEL: Record<string, string> = {
   anthropic: 'claude-sonnet-5-5',
   groq: 'groq/compound',
   openrouter: 'openai/gpt-4.1-mini',
+  perplexity: 'sonar',
 };
 
 /** Enabled providers from ops Settings, in order, then the GEMINI_API_KEY secret as a last resort. Keys are never returned or logged. */
@@ -61,8 +62,19 @@ async function chain(): Promise<Cfg[]> {
 }
 
 
-/** One web-search-grounded completion; returns the model's text. */
-async function complete(cfg: Cfg, prompt: string): Promise<string> {
+const host = (u: string) => {
+  try {
+    return new URL(u).hostname.replace(/^www\./, '').toLowerCase();
+  } catch {
+    return u.trim().toLowerCase().replace(/^www\./, '');
+  }
+};
+
+/** One web-search-grounded completion: the model's text, and the sites the provider itself reports it searched.
+ *  The sources a model writes in its own reply are not trusted (they can be made up); only these are. */
+async function complete(cfg: Cfg, prompt: string): Promise<{ text: string; hosts: Set<string> }> {
+  const hosts = new Set<string>();
+  const cite = (u: unknown) => typeof u === 'string' && u && hosts.add(host(u));
   const post = async (url: string, headers: Record<string, string>, body: unknown) => {
     const res = await fetch(url, {
       method: 'POST',
@@ -86,25 +98,43 @@ async function complete(cfg: Cfg, prompt: string): Promise<string> {
       { Authorization: `Bearer ${cfg.api_key}` },
       { model: cfg.model, input: prompt, tools: [{ type: 'web_search' }] },
     );
-    return (b.output ?? [])
-      .flatMap((o: any) => o.content ?? [])
-      .map((c: any) => c.text ?? '')
-      .join('');
+    const parts = (b.output ?? []).flatMap((o: any) => o.content ?? []);
+    for (const c of parts) for (const a of c.annotations ?? []) if (a.type === 'url_citation') cite(a.url);
+    return { text: parts.map((c: any) => c.text ?? '').join(''), hosts };
+  }
+  if (cfg.provider === 'perplexity') {
+    // Sonar models search on every request and return the pages they used.
+    const b = await post(
+      'https://api.perplexity.ai/chat/completions',
+      { Authorization: `Bearer ${cfg.api_key}` },
+      { model: cfg.model, messages: [{ role: 'user', content: prompt }], temperature: 0.1 },
+    );
+    for (const u of b.citations ?? []) cite(u);
+    for (const r of b.search_results ?? []) cite(r.url);
+    return { text: b.choices?.[0]?.message?.content ?? '', hosts };
   }
   if (cfg.provider === 'groq' || cfg.provider === 'openrouter') {
     // Both speak OpenAI chat completions. Groq's compound models search the web by themselves;
     // OpenRouter needs its web plugin.
     const groq = cfg.provider === 'groq';
+    // Groq: compound models search by themselves; gpt-oss needs the browser_search tool (without it the model
+    // tries to call it anyway and Groq answers 400). Other Groq models cannot search at all.
+    if (groq && !/^groq\/compound|^openai\/gpt-oss/.test(cfg.model))
+      throw new Error(`groq ${cfg.model}: this model cannot search the web. Use groq/compound or openai/gpt-oss-120b.`);
+    const tools = groq && cfg.model.startsWith('openai/') ? { tools: [{ type: 'browser_search' }] } : {};
     const b = await post(
       groq ? 'https://api.groq.com/openai/v1/chat/completions' : 'https://openrouter.ai/api/v1/chat/completions',
       { Authorization: `Bearer ${cfg.api_key}` },
       {
         model: cfg.model,
         messages: [{ role: 'user', content: prompt }],
-        ...(groq ? {} : { plugins: [{ id: 'web' }] }),
+        ...(groq ? tools : { plugins: [{ id: 'web' }] }),
       },
     );
-    return b.choices?.[0]?.message?.content ?? '';
+    const m = b.choices?.[0]?.message;
+    for (const a of m?.annotations ?? []) cite(a.url_citation?.url); // OpenRouter web plugin
+    for (const t of m?.executed_tools ?? []) for (const r of t.search_results?.results ?? []) cite(r.url); // Groq compound
+    return { text: m?.content ?? '', hosts };
   }
   if (cfg.provider === 'anthropic') {
     const b = await post(
@@ -117,7 +147,9 @@ async function complete(cfg: Cfg, prompt: string): Promise<string> {
         tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 5 }],
       },
     );
-    return (b.content ?? []).map((c: any) => (c.type === 'text' ? c.text : '')).join('');
+    for (const c of b.content ?? [])
+      if (c.type === 'web_search_tool_result' && Array.isArray(c.content)) for (const r of c.content) cite(r.url);
+    return { text: (b.content ?? []).map((c: any) => (c.type === 'text' ? c.text : '')).join(''), hosts };
   }
   const b = await post(
     `https://generativelanguage.googleapis.com/v1beta/models/${cfg.model}:generateContent`,
@@ -128,7 +160,10 @@ async function complete(cfg: Cfg, prompt: string): Promise<string> {
       generationConfig: { temperature: 0.1 },
     },
   );
-  return (b.candidates?.[0]?.content?.parts ?? []).map((p: any) => p.text ?? '').join('');
+  const cand = b.candidates?.[0];
+  // Gemini's uri is a redirect; its title is the site's domain.
+  for (const g of cand?.groundingMetadata?.groundingChunks ?? []) cite(g.web?.title || g.web?.uri);
+  return { text: (cand?.content?.parts ?? []).map((p: any) => p.text ?? '').join(''), hosts };
 }
 
 /** Asks the first working provider; on any failure (HTTP error, quota, bad reply) the next one takes over.
@@ -170,6 +205,7 @@ async function record(cfg: Cfg, error: string | null) {
 }
 
 async function askOne(cfg: Cfg, items: Item[]): Promise<Quote[]> {
+  const today = new Date().toISOString().slice(0, 10);
   const list = items
     .map(
       (i) =>
@@ -177,8 +213,8 @@ async function askOne(cfg: Cfg, items: Item[]): Promise<Quote[]> {
         (i.price ? `, our current price GH₵${i.price}` : ''),
     )
     .join('\n');
-  const prompt = `Find the current typical retail market price in Ghana (Accra and Kumasi markets, in GH₵) for each product below, for the exact unit given.
-Search the web and prefer recent (last 2 months) figures from: ${SOURCES}. Use several sources and take the typical (median) value.
+  const prompt = `Today is ${today}. Find the current typical retail market price in Ghana (Accra and Kumasi markets, in GH₵) for each product below, for the exact unit given.
+Search the web and use only figures published in the last 2 months before ${today} (ignore older years), preferably from: ${SOURCES}. Use several sources and take the typical (median) value.
 Our current price is only a sanity check for the unit; do not copy it unless the sources agree.
 If you cannot find a trustworthy price for a product, return null for it.
 
@@ -186,9 +222,15 @@ ${list}
 
 Reply with ONLY a JSON array, no prose, no code fence:
 [{"id":"<id>","price":<number GH₵ per unit or null>,"sources":["<site or page you used>", ...]}]`;
-  const match = (await complete(cfg, prompt)).match(/\[[\s\S]*\]/);
+  const { text, hosts } = await complete(cfg, prompt);
+  // No reported searches means the model answered from memory: refuse, so the next provider gets a turn.
+  if (!hosts.size) throw new Error(`${cfg.provider} ${cfg.model}: the web search did not run (no pages reported).`);
+  const match = text.match(/\[[\s\S]*\]/);
   if (!match) throw new Error('The model returned no price list.');
-  return JSON.parse(match[0]);
+  const quotes: Quote[] = JSON.parse(match[0]);
+  // Keep only the sites the provider really searched, as bare domains.
+  for (const q of quotes) q.sources = [...new Set((q.sources ?? []).map((x) => host(String(x))))].filter((h) => hosts.has(h));
+  return quotes;
 }
 
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
@@ -203,7 +245,7 @@ Deno.serve(async (req) => {
   const trigger = await authorised(req);
   if (!trigger) return json({ error: 'Ops only.' }, 403);
   const cfgs = await chain();
-  if (!cfgs.length) return json({ error: 'No AI key set. Add one in Settings → Price sync.' }, 503);
+  if (!cfgs.length) return json({ error: 'No AI key set. Add one in AI models.' }, 503);
   const body = await req.json().catch(() => ({}));
 
   if (body?.test) {
@@ -211,7 +253,7 @@ Deno.serve(async (req) => {
     if (!cfg) return json({ error: 'Turn this provider on to test it.' }, 404);
     const t0 = Date.now();
     try {
-      const text = await complete(cfg, 'Search the web and answer in one short line: the typical price of 1 kg of tomatoes in Accra, Ghana, in GH₵.');
+      const { text } = await complete(cfg, 'Search the web and answer in one short line: the typical price of 1 kg of tomatoes in Accra, Ghana, in GH₵.');
       if (!text.trim()) throw new Error(`${cfg.provider} ${cfg.model}: empty reply`);
       await record(cfg, null);
       return json({ ok: true, ms: Date.now() - t0 });
