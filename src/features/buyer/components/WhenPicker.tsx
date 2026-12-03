@@ -5,8 +5,6 @@ import { fonts, useTheme, useThemedStyles, type ColorToken } from '../../../them
 
 const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
 const WEEK = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
-const FIVES = Array.from({ length: 12 }, (_, i) => i * 5);
-const HOURS = Array.from({ length: 12 }, (_, i) => i + 1);
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** First quarter hour that is still ahead, the earliest time a booking can start. */
@@ -16,14 +14,10 @@ export const soonest = () => {
   return d;
 };
 
-/**
- * Month calendar (any future date) plus a clock for the hour, any minute and AM/PM.
- * Plain views, so it behaves the same on web, iOS and Android. Past moments are disabled.
- */
+/** One card: a month calendar (any future date) over a clock with hour and minute steppers. Past moments are blocked. */
 export function WhenPicker({ value, onChange }: { value: Date; onChange: (d: Date) => void }) {
   const s = useThemedStyles(styles);
   const { colors } = useTheme();
-  const [tab, setTab] = useState<'date' | 'time'>('date');
   const [now, setNow] = useState(() => Date.now());
   const [view, setView] = useState(() => new Date(value.getFullYear(), value.getMonth(), 1));
   useEffect(() => {
@@ -40,10 +34,6 @@ export function WhenPicker({ value, onChange }: { value: Date; onChange: (d: Dat
   const at = (d: Date, h: number, min: number) =>
     new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, min);
   const past = (d: Date) => d.getTime() < now;
-  const set = (d: Date, h: number, min: number) => {
-    const next = at(d, h, min);
-    onChange(past(next) ? soonest() : next);
-  };
 
   const cells = useMemo(() => {
     const first = view.getDay();
@@ -57,200 +47,162 @@ export function WhenPicker({ value, onChange }: { value: Date; onChange: (d: Dat
   const canPrev = view.getTime() > new Date(today.getFullYear(), today.getMonth(), 1).getTime();
   const shift = (n: number) => setView(new Date(view.getFullYear(), view.getMonth() + n, 1));
 
-  const to24 = (h: number, isPm: boolean) => (h % 12) + (isPm ? 12 : 0);
-  // One-minute steps roll the hour over; a step into the past is ignored.
-  const nudge = (n: number) => {
-    const next = new Date(value.getTime() + n * 60000);
-    if (!past(next)) onChange(next);
-  };
+  // Hour steps wrap inside the day; minutes move in tidy 5s and wrap without touching the hour.
+  const nextH = (n: number) => at(day, (h24 + n + 24) % 24, m);
+  const nextM = (n: number) =>
+    at(day, h24, n > 0 ? (Math.floor(m / 5) * 5 + 5) % 60 : (Math.ceil(m / 5) * 5 - 5 + 60) % 60);
+  const nextHalf = () => at(day, (h24 + 12) % 24, m);
 
-  const chip = (label: string, on: boolean, off: boolean, press: () => void, key: string | number) => (
-    <Pressable
-      key={key}
-      disabled={off}
-      accessibilityRole="button"
-      accessibilityState={{ selected: on, disabled: off }}
-      onPress={press}
-      style={[s.chip, on && s.on, off && s.off]}
-    >
-      <Text style={[s.chipText, on && s.onText]}>{label}</Text>
-    </Pressable>
+  const stepper = (label: string, text: string, up: Date, down: Date) => (
+    <View style={s.col}>
+      <Pressable
+        accessibilityLabel={`${label} up`}
+        disabled={past(up)}
+        onPress={() => onChange(up)}
+        style={[s.arrow, past(up) && s.off]}
+      >
+        <Icon name="chevronUp" size={20} color={colors.ink} />
+      </Pressable>
+      <Text style={s.digits}>{text}</Text>
+      <Pressable
+        accessibilityLabel={`${label} down`}
+        disabled={past(down)}
+        onPress={() => onChange(down)}
+        style={[s.arrow, past(down) && s.off]}
+      >
+        <Icon name="chevronDown" size={20} color={colors.ink} />
+      </Pressable>
+    </View>
   );
 
-  const dateText = value.toLocaleDateString('en-GH', { weekday: 'short', day: 'numeric', month: 'short' });
-  const timeText = `${h12}:${pad(m)} ${pm ? 'PM' : 'AM'}`;
-
   return (
-    <View style={s.wrap}>
-      <View style={s.tabs}>
-        {(
-          [
-            ['date', 'calendar', dateText],
-            ['time', 'clock', timeText],
-          ] as const
-        ).map(([key, icon, text]) => (
-          <Pressable
-            key={key}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === key }}
-            onPress={() => setTab(key)}
-            style={[s.tab, tab === key && s.tabOn]}
-          >
-            <Icon name={icon} size={18} color={tab === key ? colors.brand600 : colors.inkMuted} />
-            <Text style={[s.tabText, tab === key && { color: colors.ink }]}>{text}</Text>
-          </Pressable>
-        ))}
+    <View style={s.card}>
+      <View style={s.month}>
+        <Pressable
+          disabled={!canPrev}
+          accessibilityLabel="Previous month"
+          onPress={() => shift(-1)}
+          style={[s.nav, !canPrev && s.off]}
+        >
+          <View style={{ transform: [{ rotate: '180deg' }] }}>
+            <Icon name="chevronRight" size={20} color={colors.ink} />
+          </View>
+        </Pressable>
+        <Text style={s.monthText}>
+          {view.toLocaleDateString('en-GH', { month: 'long', year: 'numeric' })}
+        </Text>
+        <Pressable accessibilityLabel="Next month" onPress={() => shift(1)} style={s.nav}>
+          <Icon name="chevronRight" size={20} color={colors.ink} />
+        </Pressable>
       </View>
 
-      {tab === 'date' ? (
-        <View style={s.panel}>
-          <View style={s.month}>
-            <Pressable
-              disabled={!canPrev}
-              accessibilityLabel="Previous month"
-              onPress={() => shift(-1)}
-              style={[s.nav, !canPrev && s.off]}
-            >
-              <View style={{ transform: [{ rotate: '180deg' }] }}>
-                <Icon name="chevronRight" size={20} color={colors.ink} />
-              </View>
-            </Pressable>
-            <Text style={s.monthText}>
-              {view.toLocaleDateString('en-GH', { month: 'long', year: 'numeric' })}
-            </Text>
-            <Pressable accessibilityLabel="Next month" onPress={() => shift(1)} style={s.nav}>
-              <Icon name="chevronRight" size={20} color={colors.ink} />
-            </Pressable>
-          </View>
-          <View style={s.grid}>
-            {WEEK.map((w, i) => (
-              <Text key={i} style={[s.cell, s.week]}>
-                {w}
-              </Text>
-            ))}
-            {cells.map((d, i) => {
-              if (!d) return <View key={i} style={s.cell} />;
-              const on = d.getTime() === day.getTime();
-              const off = d.getTime() < today.getTime();
-              const isToday = d.getTime() === today.getTime();
-              return (
-                <View key={i} style={s.cell}>
-                  <Pressable
-                    disabled={off}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: on, disabled: off }}
-                    accessibilityLabel={d.toLocaleDateString('en-GH', { dateStyle: 'full' })}
-                    onPress={() => {
-                      set(d, h24, m);
-                      setTab('time');
-                    }}
-                    style={[s.day, on && s.on, isToday && !on && s.today, off && s.dim]}
-                  >
-                    <Text style={[s.dayText, on && s.onText]}>{d.getDate()}</Text>
-                  </Pressable>
-                </View>
-              );
-            })}
-          </View>
-        </View>
-      ) : (
-        <View style={s.panel}>
-          <View style={s.clockRow}>
-            <Text style={s.label}>Hour</Text>
-            <View style={s.ampm}>
-              {chip('AM', !pm, past(at(day, 11, 59)), () => set(day, to24(h12, false), m), 'am')}
-              {chip('PM', pm, false, () => set(day, to24(h12, true), m), 'pm')}
+      <View style={s.grid}>
+        {WEEK.map((w, i) => (
+          <Text key={i} style={[s.cell, s.week]}>
+            {w}
+          </Text>
+        ))}
+        {cells.map((d, i) => {
+          if (!d) return <View key={i} style={s.cell} />;
+          const on = d.getTime() === day.getTime();
+          const off = d.getTime() < today.getTime();
+          const isToday = d.getTime() === today.getTime();
+          return (
+            <View key={i} style={s.cell}>
+              <Pressable
+                disabled={off}
+                accessibilityRole="button"
+                accessibilityState={{ selected: on, disabled: off }}
+                accessibilityLabel={d.toLocaleDateString('en-GH', { dateStyle: 'full' })}
+                onPress={() => {
+                  const next = at(d, h24, m);
+                  onChange(past(next) ? soonest() : next);
+                }}
+                style={[s.day, isToday && !on && s.today, on && s.on]}
+              >
+                <Text style={[s.dayText, off && s.dim, on && s.onText]}>{d.getDate()}</Text>
+              </Pressable>
             </View>
-          </View>
-          <View style={s.chips}>
-            {HOURS.map((hr) =>
-              chip(String(hr), hr === h12, past(at(day, to24(hr, pm), 59)), () => set(day, to24(hr, pm), m), hr),
-            )}
-          </View>
-          <Text style={s.label}>Minute</Text>
-          <View style={s.chips}>
-            {FIVES.map((mm) =>
-              chip(`:${pad(mm)}`, mm === m, past(at(day, h24, mm)), () => set(day, h24, mm), mm),
-            )}
-          </View>
-          <View style={s.fine}>
-            <Pressable accessibilityLabel="One minute earlier" onPress={() => nudge(-1)} style={s.nav}>
-              <Text style={s.navText}>−</Text>
-            </Pressable>
-            <Text style={s.fineText}>{timeText}</Text>
-            <Pressable accessibilityLabel="One minute later" onPress={() => nudge(1)} style={s.nav}>
-              <Text style={s.navText}>+</Text>
-            </Pressable>
-          </View>
-        </View>
-      )}
+          );
+        })}
+      </View>
+
+      <View style={s.clock}>
+        {stepper('Hour', String(h12), nextH(1), nextH(-1))}
+        <Text style={s.digits}>:</Text>
+        {stepper('Minute', pad(m), nextM(1), nextM(-1))}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Switch to ${pm ? 'AM' : 'PM'}`}
+          disabled={past(nextHalf())}
+          onPress={() => onChange(nextHalf())}
+          style={[s.half, past(nextHalf()) && s.off]}
+        >
+          <Text style={[s.halfText, !pm && s.halfOn]}>AM</Text>
+          <Text style={[s.halfText, pm && s.halfOn]}>PM</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
 
 const styles = (c: Record<ColorToken, string>) => ({
-  wrap: { gap: 10 },
-  tabs: { flexDirection: 'row' as const, gap: 8 },
-  tab: {
-    flex: 1,
-    minHeight: 48,
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-    gap: 8,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: c.cardEdge,
-    backgroundColor: c.surfaceSunken,
-  },
-  tabOn: { borderColor: c.brand600 },
-  tabText: { fontFamily: fonts.sansSemiBold, fontSize: 14, color: c.inkMuted },
-  panel: {
-    gap: 10,
-    padding: 12,
-    borderRadius: 16,
-    borderWidth: 1.5,
+  card: {
+    gap: 12,
+    padding: 14,
+    borderRadius: 20,
+    borderWidth: 1,
     borderColor: c.cardEdge,
     backgroundColor: c.surfaceSunken,
   },
   month: { flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'space-between' as const },
-  monthText: { fontFamily: fonts.heading, fontSize: 16, color: c.ink },
+  monthText: { fontFamily: fonts.heading, fontSize: 17, color: c.ink },
   nav: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
     backgroundColor: c.surfaceRaised,
   },
-  navText: { fontFamily: fonts.heading, fontSize: 22, color: c.ink },
   grid: { flexDirection: 'row' as const, flexWrap: 'wrap' as const },
   cell: { width: '14.2857%' as const, alignItems: 'center' as const, paddingVertical: 2 },
-  week: { fontFamily: fonts.sansMedium, fontSize: 12, color: c.inkMuted, textAlign: 'center' as const },
+  week: { fontFamily: fonts.sansMedium, fontSize: 12, color: c.inkMuted, textAlign: 'center' as const, paddingBottom: 6 },
   day: { width: 40, height: 40, borderRadius: 20, alignItems: 'center' as const, justifyContent: 'center' as const },
   today: { borderWidth: 1.5, borderColor: c.brand600 },
-  dayText: { fontFamily: fonts.sansSemiBold, fontSize: 14, color: c.ink },
-  label: { fontFamily: fonts.sansMedium, fontSize: 12, color: c.inkMuted },
-  clockRow: { flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'space-between' as const },
-  ampm: { flexDirection: 'row' as const, gap: 8 },
-  chips: { flexDirection: 'row' as const, flexWrap: 'wrap' as const, gap: 8 },
-  chip: {
-    minWidth: 56,
-    flexGrow: 1,
-    flexBasis: '20%' as const,
-    minHeight: 44,
-    borderRadius: 12,
+  dayText: { fontFamily: fonts.sansSemiBold, fontSize: 15, color: c.ink },
+  dim: { color: c.inkMuted, opacity: 0.4 },
+  on: { backgroundColor: c.brand600 },
+  onText: { color: c.onBrand },
+  clock: {
+    flexDirection: 'row' as const,
     alignItems: 'center' as const,
     justifyContent: 'center' as const,
-    borderWidth: 1.5,
-    borderColor: c.cardEdge,
+    gap: 10,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: c.cardEdge,
+  },
+  col: { alignItems: 'center' as const, gap: 2 },
+  arrow: { width: 48, height: 36, alignItems: 'center' as const, justifyContent: 'center' as const },
+  digits: { fontFamily: fonts.heading, fontSize: 32, color: c.ink, minWidth: 48, textAlign: 'center' as const },
+  half: {
+    marginLeft: 8,
+    padding: 4,
+    gap: 2,
+    borderRadius: 14,
     backgroundColor: c.surfaceRaised,
   },
-  chipText: { fontFamily: fonts.sansSemiBold, fontSize: 14, color: c.ink },
-  fine: { flexDirection: 'row' as const, alignItems: 'center' as const, justifyContent: 'center' as const, gap: 20 },
-  fineText: { fontFamily: fonts.heading, fontSize: 20, color: c.ink, minWidth: 110, textAlign: 'center' as const },
-  on: { backgroundColor: c.brand600, borderColor: c.brand600 },
-  onText: { color: c.onBrand },
+  halfText: {
+    width: 52,
+    paddingVertical: 8,
+    borderRadius: 10,
+    overflow: 'hidden' as const,
+    textAlign: 'center' as const,
+    fontFamily: fonts.sansSemiBold,
+    fontSize: 14,
+    color: c.inkMuted,
+  },
+  halfOn: { backgroundColor: c.brand600, color: c.onBrand },
   off: { opacity: 0.35 },
-  dim: { opacity: 0.3 },
 });
