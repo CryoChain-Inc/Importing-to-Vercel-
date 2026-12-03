@@ -6,6 +6,9 @@
 begin;
 insert into public.categories (name) select 'Fruit' where not exists (select 1 from public.categories where lower(name) = lower('Fruit'));
 insert into public.categories (name) select 'Vegetables' where not exists (select 1 from public.categories where lower(name) = lower('Vegetables'));
+insert into public.categories (name) select 'Grains & Cereals' where not exists (select 1 from public.categories where lower(name) = lower('Grains & Cereals'));
+insert into public.categories (name) select 'Pulses & Legumes' where not exists (select 1 from public.categories where lower(name) = lower('Pulses & Legumes'));
+insert into public.categories (name) select 'Roots & Tubers' where not exists (select 1 from public.categories where lower(name) = lower('Roots & Tubers'));
 insert into public.categories (name) select 'Meat' where not exists (select 1 from public.categories where lower(name) = lower('Meat'));
 insert into public.categories (name) select 'Eggs' where not exists (select 1 from public.categories where lower(name) = lower('Eggs'));
 insert into public.categories (name) select 'Dairy' where not exists (select 1 from public.categories where lower(name) = lower('Dairy'));
@@ -311,84 +314,84 @@ p as (insert into public.products (name, category_id, description, aliases, unit
     aliases = excluded.aliases returning id, unit)
 insert into public.product_prices (product_id, price) select id, 80.0 from p where unit = 'kg'
   on conflict (product_id) do update set price = excluded.price;
-with c as (select id from public.categories where lower(name) = lower('Vegetables') limit 1),
+with c as (select id from public.categories where lower(name) = lower('Roots & Tubers') limit 1),
 p as (insert into public.products (name, category_id, description, aliases, unit, active)
   select 'Yam', c.id, 'White yam is a core staple across the West African yam belt from Côte d''Ivoire to Nigeria. Ghana''s puna variety is a leading export.', 'bayere, isu, igname', 'piece', true from c
   on conflict (name) do update set category_id = excluded.category_id, description = excluded.description,
     aliases = excluded.aliases returning id, unit)
 insert into public.product_prices (product_id, price) select id, 45.0 from p where unit = 'piece'
   on conflict (product_id) do update set price = excluded.price;
-with c as (select id from public.categories where lower(name) = lower('Vegetables') limit 1),
+with c as (select id from public.categories where lower(name) = lower('Roots & Tubers') limit 1),
 p as (insert into public.products (name, category_id, description, aliases, unit, active)
   select 'Cassava', c.id, 'Starchy root used for fufu, gari, kokonte and attieke. Fresh roots spoil within two to three days unless peeled and chilled or frozen.', 'bankye, manioc', 'kg', true from c
   on conflict (name) do update set category_id = excluded.category_id, description = excluded.description,
     aliases = excluded.aliases returning id, unit)
 insert into public.product_prices (product_id, price) select id, 6.0 from p where unit = 'kg'
   on conflict (product_id) do update set price = excluded.price;
-with c as (select id from public.categories where lower(name) = lower('Vegetables') limit 1),
+with c as (select id from public.categories where lower(name) = lower('Roots & Tubers') limit 1),
 p as (insert into public.products (name, category_id, description, aliases, unit, active)
   select 'Cocoyam', c.id, 'Starchy corm boiled, pounded into fufu or used to thicken soups. Its leaves are sold as kontomire.', 'mankani', 'kg', true from c
   on conflict (name) do update set category_id = excluded.category_id, description = excluded.description,
     aliases = excluded.aliases returning id, unit)
 insert into public.product_prices (product_id, price) select id, 12.5 from p where unit = 'kg'
   on conflict (product_id) do update set price = excluded.price;
-with c as (select id from public.categories where lower(name) = lower('Vegetables') limit 1),
+with c as (select id from public.categories where lower(name) = lower('Roots & Tubers') limit 1),
 p as (insert into public.products (name, category_id, description, aliases, unit, active)
   select 'Sweet Potato', c.id, 'Orange or white fleshed sweet potato, boiled, fried or roasted. Grown widely across the savanna.', '', 'kg', true from c
   on conflict (name) do update set category_id = excluded.category_id, description = excluded.description,
     aliases = excluded.aliases returning id, unit)
 insert into public.product_prices (product_id, price) select id, 12.5 from p where unit = 'kg'
   on conflict (product_id) do update set price = excluded.price;
-with c as (select id from public.categories where lower(name) = lower('Vegetables') limit 1),
+with c as (select id from public.categories where lower(name) = lower('Grains & Cereals') limit 1),
 p as (insert into public.products (name, category_id, description, aliases, unit, active)
   select 'Rice', c.id, 'Local and imported rice, a daily staple for jollof, waakye and plain rice dishes. Ghana grows rice in the Volta, Northern and Upper East Regions.', 'emo, shinkafa, riz', 'kg', true from c
   on conflict (name) do update set category_id = excluded.category_id, description = excluded.description,
     aliases = excluded.aliases returning id, unit)
 insert into public.product_prices (product_id, price) select id, 29.56 from p where unit = 'kg'
   on conflict (product_id) do update set price = excluded.price;
-with c as (select id from public.categories where lower(name) = lower('Vegetables') limit 1),
+with c as (select id from public.categories where lower(name) = lower('Grains & Cereals') limit 1),
 p as (insert into public.products (name, category_id, description, aliases, unit, active)
   select 'Maize', c.id, 'Dried maize grain used for banku, kenkey, koko and animal feed. The most widely grown grain in Ghana.', 'aburo, masara', 'kg', true from c
   on conflict (name) do update set category_id = excluded.category_id, description = excluded.description,
     aliases = excluded.aliases returning id, unit)
 insert into public.product_prices (product_id, price) select id, 7.2 from p where unit = 'kg'
   on conflict (product_id) do update set price = excluded.price;
-with c as (select id from public.categories where lower(name) = lower('Vegetables') limit 1),
+with c as (select id from public.categories where lower(name) = lower('Grains & Cereals') limit 1),
 p as (insert into public.products (name, category_id, description, aliases, unit, active)
   select 'Millet', c.id, 'Drought tolerant grain grown in the Sahel and northern savanna. Used for tuo zaafi, porridge, fura and pito.', '', 'kg', true from c
   on conflict (name) do update set category_id = excluded.category_id, description = excluded.description,
     aliases = excluded.aliases returning id, unit)
 insert into public.product_prices (product_id, price) select id, 12.0 from p where unit = 'kg'
   on conflict (product_id) do update set price = excluded.price;
-with c as (select id from public.categories where lower(name) = lower('Vegetables') limit 1),
+with c as (select id from public.categories where lower(name) = lower('Grains & Cereals') limit 1),
 p as (insert into public.products (name, category_id, description, aliases, unit, active)
   select 'Sorghum', c.id, 'Hardy cereal grown across the northern savanna. Used for porridge, tuo zaafi and brewing pito and burukutu.', 'guinea corn', 'kg', true from c
   on conflict (name) do update set category_id = excluded.category_id, description = excluded.description,
     aliases = excluded.aliases returning id, unit)
 insert into public.product_prices (product_id, price) select id, 10.0 from p where unit = 'kg'
   on conflict (product_id) do update set price = excluded.price;
-with c as (select id from public.categories where lower(name) = lower('Vegetables') limit 1),
+with c as (select id from public.categories where lower(name) = lower('Pulses & Legumes') limit 1),
 p as (insert into public.products (name, category_id, description, aliases, unit, active)
   select 'Cowpea', c.id, 'Black eyed and red beans used for red red, waakye, koose and akara. A key protein source across the region.', 'beans, adua, wake', 'kg', true from c
   on conflict (name) do update set category_id = excluded.category_id, description = excluded.description,
     aliases = excluded.aliases returning id, unit)
 insert into public.product_prices (product_id, price) select id, 19.0 from p where unit = 'kg'
   on conflict (product_id) do update set price = excluded.price;
-with c as (select id from public.categories where lower(name) = lower('Vegetables') limit 1),
+with c as (select id from public.categories where lower(name) = lower('Pulses & Legumes') limit 1),
 p as (insert into public.products (name, category_id, description, aliases, unit, active)
   select 'Groundnut', c.id, 'Peanuts sold raw, roasted or ground into paste for groundnut soup. Grown widely in northern Ghana, Nigeria and Senegal.', 'peanut, nkatie, arachide', 'kg', true from c
   on conflict (name) do update set category_id = excluded.category_id, description = excluded.description,
     aliases = excluded.aliases returning id, unit)
 insert into public.product_prices (product_id, price) select id, 20.0 from p where unit = 'kg'
   on conflict (product_id) do update set price = excluded.price;
-with c as (select id from public.categories where lower(name) = lower('Vegetables') limit 1),
+with c as (select id from public.categories where lower(name) = lower('Pulses & Legumes') limit 1),
 p as (insert into public.products (name, category_id, description, aliases, unit, active)
   select 'Soybean', c.id, 'Protein rich legume grown in northern Ghana and Nigeria, used for food, oil and poultry feed.', '', 'kg', true from c
   on conflict (name) do update set category_id = excluded.category_id, description = excluded.description,
     aliases = excluded.aliases returning id, unit)
 insert into public.product_prices (product_id, price) select id, 12.5 from p where unit = 'kg'
   on conflict (product_id) do update set price = excluded.price;
-with c as (select id from public.categories where lower(name) = lower('Vegetables') limit 1),
+with c as (select id from public.categories where lower(name) = lower('Roots & Tubers') limit 1),
 p as (insert into public.products (name, category_id, description, aliases, unit, active)
   select 'Gari', c.id, 'Roasted, granulated cassava eaten soaked, with beans or as eba. One of the most traded foods in the region.', 'garri', 'kg', true from c
   on conflict (name) do update set category_id = excluded.category_id, description = excluded.description,

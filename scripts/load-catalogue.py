@@ -86,6 +86,14 @@ def aliases_of(product, other_names, alias_rows):
     return ', '.join(out)
 
 
+# The spreadsheet files these under "Vegetables"; they belong in their own categories.
+CATEGORY_OVERRIDES = {
+    **dict.fromkeys(['Maize', 'Millet', 'Rice', 'Sorghum'], 'Grains & Cereals'),
+    **dict.fromkeys(['Cowpea', 'Groundnut', 'Soybean'], 'Pulses & Legumes'),
+    **dict.fromkeys(['Cassava', 'Cocoyam', 'Gari', 'Sweet Potato', 'Yam'], 'Roots & Tubers'),
+}
+
+
 def main(path):
     sheets = read_sheets(os.path.expanduser(path))
     products = table(sheets['Products'], 'product_id')
@@ -93,6 +101,7 @@ def main(path):
     sql, skipped, clipped, categories = [], [], 0, []
     for p in products:
         name, cat = p.get('product_name', ''), p.get('category_name', '')
+        cat = CATEGORY_OVERRIDES.get(name, cat)
         unit, price = unit_of(p.get('price_unit', '')), p.get('price_mid_ghs', '')
         try:
             unit, price_n = base_of(unit, float(price))
