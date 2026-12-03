@@ -61,7 +61,7 @@ export function AddressSheet({
       onClose={onClose}
       footer={
         adding ? (
-          <View style={s.actions}>
+          <View style={s.footActions}>
             {addresses.length > 0 ? (
               <Button
                 label="Back"
@@ -146,5 +146,6 @@ const styles = (c: Record<ColorToken, string>) => ({
   line: { fontFamily: fonts.sansRegular, fontSize: 14, lineHeight: 20, color: c.inkMuted },
   form: { gap: 16 },
   actions: { flexDirection: 'row' as const, gap: 12 },
+  footActions: { flex: 1, flexDirection: 'row' as const, gap: 12 },
   action: { flex: 1 },
 });

@@ -93,7 +93,7 @@ export function BuyerAddresses({
         subtitle="Pin it on the map so we can find the nearest farms."
         onClose={close}
         footer={
-          <View style={s.actions}>
+          <View style={s.footActions}>
             <Button label="Cancel" variant="outline" onPress={close} style={s.action} />
             <Button
               label="Save address"
@@ -303,6 +303,7 @@ const styles = (c: Record<ColorToken, string>) => ({
   confirmText: { fontFamily: fonts.sansMedium, fontSize: 14, lineHeight: 20, color: c.ink },
   form: { gap: 16 },
   actions: { flexDirection: 'row' as const, gap: 12 },
+  footActions: { flex: 1, flexDirection: 'row' as const, gap: 12 },
   action: { flex: 1 },
   empty: { alignItems: 'flex-start' as const, gap: 8, paddingVertical: 8 },
   emptyIcon: {
