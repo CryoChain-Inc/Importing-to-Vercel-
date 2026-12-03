@@ -482,7 +482,7 @@ export async function fetchNotices(before?: string): Promise<Notice[]> {
 }
 
 export type PickupState =
-  'waiting' | 'on_the_way' | 'collected' | 'delivered' | 'paid' | 'not_supplied';
+  'waiting' | 'on_the_way' | 'collected' | 'delivered' | 'paid' | 'not_supplied' | 'cancelled';
 
 /** One pickup line: one product from this farm for one order. The buyer is never shown. */
 export interface Pickup {

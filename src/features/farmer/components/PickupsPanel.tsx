@@ -22,6 +22,7 @@ const LABEL: Record<PickupState, string> = {
   delivered: 'Delivered · payment due',
   paid: 'Paid',
   not_supplied: 'Not supplied',
+  cancelled: 'Cancelled',
 };
 const TONE: Record<PickupState, 'info' | 'warning' | 'success' | 'neutral'> = {
   waiting: 'warning',
@@ -30,6 +31,7 @@ const TONE: Record<PickupState, 'info' | 'warning' | 'success' | 'neutral'> = {
   delivered: 'info',
   paid: 'success',
   not_supplied: 'neutral',
+  cancelled: 'neutral',
 };
 const STEPS = ['Reserved', 'On the way', 'Collected', 'Paid'];
 const STEP: Record<PickupState, number> = {
@@ -39,6 +41,7 @@ const STEP: Record<PickupState, number> = {
   delivered: 2,
   paid: 3,
   not_supplied: -1,
+  cancelled: -1,
 };
 
 type Styles = ReturnType<typeof styles>;
@@ -50,7 +53,7 @@ export function PickupsPanel({ pickups, farmer }: { pickups: Pickup[]; farmer: I
   const [view, setView] = useState<'ahead' | 'past'>('ahead');
   const ahead = pickups.filter((p) => p.state === 'waiting' || p.state === 'on_the_way');
   const past = pickups.filter((p) => !ahead.includes(p));
-  const done = past.filter((p) => p.state !== 'not_supplied');
+  const done = past.filter((p) => p.state !== 'not_supplied' && p.state !== 'cancelled');
   const expected = done.reduce((n, p) => n + p.expected, 0);
   const collected = done.reduce((n, p) => n + p.collected, 0);
   const upcoming = ahead.reduce((n, p) => n + p.earning, 0);
@@ -158,6 +161,7 @@ function PickupCard({ p, s, farmer }: { p: Pickup; s: Styles; farmer: InvoicePar
   };
   const isAhead = p.state === 'waiting' || p.state === 'on_the_way';
   const pct = p.expected > 0 ? Math.min(1, p.collected / p.expected) : 0;
+  const cancelled = p.state === 'cancelled';
   const full = p.state !== 'not_supplied' && p.short <= 0;
   const callable = !!p.driver?.phone;
 
@@ -169,9 +173,11 @@ function PickupCard({ p, s, farmer }: { p: Pickup; s: Styles; farmer: InvoicePar
           <Text style={s.meta}>
             {isAhead
               ? `${qty(p.expected, p.unit)} reserved`
-              : p.collectedAt
-                ? `Collected ${day(p.collectedAt)}, ${time(p.collectedAt)}`
-                : `Reserved ${day(p.reservedAt)}`}
+              : cancelled
+                ? `${qty(p.expected, p.unit)} · reserved ${day(p.reservedAt)}`
+                : p.collectedAt
+                  ? `Collected ${day(p.collectedAt)}, ${time(p.collectedAt)}`
+                  : `Reserved ${day(p.reservedAt)}`}
           </Text>
         </View>
         <Badge label={LABEL[p.state]} tone={TONE[p.state]} />
@@ -188,6 +194,8 @@ function PickupCard({ p, s, farmer }: { p: Pickup; s: Styles; farmer: InvoicePar
               : 'A truck is assigned shortly. We will tell you.'}
           </Text>
         </View>
+      ) : cancelled ? (
+        <Text style={s.meta}>The buyer cancelled this order, so the pickup is off.</Text>
       ) : (
         <View style={s.collect}>
           <View style={s.row}>
@@ -241,11 +249,13 @@ function PickupCard({ p, s, farmer }: { p: Pickup; s: Styles; farmer: InvoicePar
         <Text style={[s.meta, s.shrink]}>
           {isAhead
             ? `Paid on what the driver collects. If you have less, report it from the listing.`
-            : p.state === 'not_supplied'
-              ? 'Nothing was collected.'
-              : p.paid >= p.earning && p.earning > 0
-                ? 'Paid out to your wallet'
-                : 'Payment due'}
+            : cancelled
+              ? 'Nothing is needed from you.'
+              : p.state === 'not_supplied'
+                ? 'Nothing was collected.'
+                : p.paid >= p.earning && p.earning > 0
+                  ? 'Paid out to your wallet'
+                  : 'Payment due'}
         </Text>
         <Text style={s.earn}>
           {isAhead ? '≈ ' : ''}
