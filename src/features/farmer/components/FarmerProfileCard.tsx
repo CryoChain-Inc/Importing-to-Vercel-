@@ -164,7 +164,10 @@ export function FarmerProfileCard({
             hitSlop={8}
             style={s.out}
           >
-            <Icon name="logOut" size={20} color="#ffffff" />
+            <View style={s.outIcon}>
+              <Icon name="logOut" size={20} color="#ffffff" />
+            </View>
+            <Text style={s.outLabel}>Sign out</Text>
           </Pressable>
         </View>
         <View style={s.progress}>
@@ -356,7 +359,8 @@ const styles = (c: Record<ColorToken, string>) => ({
     color: '#ffffff',
   },
   heroMeta: { fontFamily: fonts.sansMedium, fontSize: 13, color: 'rgba(255,255,255,0.78)' },
-  out: {
+  out: { alignItems: 'center' as const, gap: 4 },
+  outIcon: {
     width: 44,
     height: 44,
     borderRadius: 22,
@@ -364,6 +368,7 @@ const styles = (c: Record<ColorToken, string>) => ({
     justifyContent: 'center' as const,
     backgroundColor: 'rgba(255,255,255,0.18)',
   },
+  outLabel: { fontFamily: fonts.sansSemiBold, fontSize: 11, color: 'rgba(255,255,255,0.85)' },
   head: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 10, marginBottom: 4 },
   tile: {
     width: 36,
