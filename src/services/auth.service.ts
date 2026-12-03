@@ -70,7 +70,9 @@ export const authService = {
     if (!error) return markCodeSent(identifier);
     if (error.code === 'email_exists' || error.code === 'phone_exists')
       throw new Error(
-        `That ${isEmail(identifier) ? 'email' : 'phone number'} belongs to another account.`,
+        isEmail(identifier)
+          ? 'That email already exists. Try signing in with it instead.'
+          : 'That phone number belongs to another account.',
       );
     throw error;
   },

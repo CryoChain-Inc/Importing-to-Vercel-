@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Platform, Text, View } from 'react-native';
 import { Button, Input } from '../../../components/common';
-import { Banner } from '../../../components/feedback';
+import { useToast } from '../../../components/feedback';
 import { authService } from '../../../services/auth.service';
 import { EMAIL_MAX, isEmail } from '../../../utils/format';
 import { fonts, useTheme, useThemedStyles, type ColorToken } from '../../../theme';
@@ -28,17 +28,25 @@ export function ChangeContact({
   const { colors } = useTheme();
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { show } = useToast();
   const valid = isEmail(value);
 
   const send = async () => {
+    if (current && value.trim().toLowerCase() === current.toLowerCase()) {
+      show('That is already your email address. Enter a different one to change it.', 'error');
+      return;
+    }
     setBusy(true);
-    setError(null);
     try {
       await authService.requestContactChange(value, EMAIL_REDIRECT);
       setSent(true);
     } catch (e) {
-      setError(errorMessage(e));
+      show(
+        e instanceof Error && e.message.startsWith('That email')
+          ? e.message
+          : errorMessage(e),
+        'error',
+      );
     } finally {
       setBusy(false);
     }
@@ -82,23 +90,18 @@ export function ChangeContact({
         <Text style={s.copy}>
           We sent a link to {value.trim()}. Tap it and this page updates on its own.
         </Text>
-        {error ? <Banner text={error} /> : null}
         <Button label="Resend email" variant="ghost" size="sm" onPress={send} disabled={busy} />
         <Button
           label="Wrong address? Edit"
           variant="ghost"
           size="sm"
-          onPress={() => {
-            setSent(false);
-            setError(null);
-          }}
+          onPress={() => setSent(false)}
         />
       </View>
     );
 
   return (
     <View style={{ gap: 12 }}>
-      {error ? <Banner text={error} /> : null}
       <Input
         label="Email"
         value={value}

@@ -79,6 +79,13 @@ test('a contact owned by another account is rejected with a clear message', asyn
   );
 });
 
+test('an email owned by another account tells the user to sign in', async () => {
+  auth.updateUser.mockResolvedValue({ error: { code: 'email_exists', message: 'x' } });
+  await expect(authService.requestContactChange('a@b.com', 'x://y')).rejects.toThrow(
+    'already exists. Try signing in',
+  );
+});
+
 test('delete account surfaces the server reason when it is refused', async () => {
   const invoke = (supabase as unknown as { functions: { invoke: jest.Mock } }).functions.invoke;
   invoke.mockResolvedValue({
