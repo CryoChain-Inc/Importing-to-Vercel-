@@ -9,7 +9,7 @@ import { useNav, useRefreshAccount } from '../../../navigation';
 import { authService } from '../../../services/auth.service';
 import { fetchDeliveries, type DeliveryBook } from '../../../services/driver.deliveries.service';
 import { fetchDriverProfile, type DriverProfile } from '../../../services/driver.profile.service';
-import { pingLocation, refreshEtas } from '../../../services/driver.route.service';
+import { markArrived, pingLocation, refreshEtas } from '../../../services/driver.route.service';
 import { fetchDriverTrips, type TruckBooking } from '../../../services/truck.service';
 import { fonts, useThemedStyles, type ColorToken } from '../../../theme';
 import { useLiveReload } from '../../../services/liveReload';
@@ -278,7 +278,11 @@ export function DriverHome({ account }: { account: Account }) {
               index={liveDone.length + 1}
               total={liveDone.length + todo.length}
               path={road}
-              onArrived={() => openStop(todo[0].key, 'home')}
+              onArrived={() => {
+                if (todo[0].kind === 'pickup')
+                  markArrived(todo[0].lines.map((l) => l.stopId)).catch(() => undefined);
+                openStop(todo[0].key, 'home');
+              }}
             />
           ) : (
             <Empty

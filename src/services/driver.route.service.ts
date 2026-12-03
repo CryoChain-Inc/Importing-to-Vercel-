@@ -49,6 +49,11 @@ export async function completeStop(id: string): Promise<void> {
   if (error) throw new Error('Could not mark that stop done. Please try again.');
 }
 
+/** Tells the server the driver is at a farm; from then on the buyer can no longer cancel. Best effort: saving the pickup reading records it too. */
+export async function markArrived(stopIds: string[]): Promise<void> {
+  await supabase.rpc('driver_arrived', { p_stops: stopIds });
+}
+
 export async function pingLocation(lat: number, lng: number): Promise<void> {
   const { error } = await supabase.rpc('report_driver_location', { p_lat: lat, p_lng: lng });
   if (error) throw new Error('Could not share your location.');

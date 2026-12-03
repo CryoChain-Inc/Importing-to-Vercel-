@@ -77,7 +77,8 @@ export function ConfigPanel({
   const emailOk = blank(c.supportEmail) || isEmail(c.supportEmail);
   const markupOk = pctOk(c.buyerMarkupPct, 100);
   const discountOk = pctOk(c.farmerDiscountPct, 90);
-  const valid = numeric && ordered && phoneOk && emailOk && markupOk && discountOk;
+  const cancelOk = pctOk(c.cancelFeePct, 100);
+  const valid = numeric && ordered && phoneOk && emailOk && markupOk && discountOk && cancelOk;
   const dirty = (Object.keys(c) as (keyof OpsConfig)[]).some((k) => c[k] !== base[k]);
   const range =
     !blank(c.minTemp) && !blank(c.maxTemp) && numeric && ordered
@@ -192,6 +193,22 @@ export function ConfigPanel({
                 whole shop and to new payouts straight away.
               </Text>
             ) : null}
+          </Card>
+          <Card style={s.form}>
+            <Head
+              icon="tag"
+              title="Order cancellation"
+              help="A buyer can cancel a paid order until the driver reaches the first farm. This share of the order total is kept as a service charge; the rest is refunded."
+            />
+            <Input
+              label="Service charge (%)"
+              value={c.cancelFeePct}
+              onChangeText={set('cancelFeePct')}
+              keyboardType="decimal-pad"
+              maxLength={6}
+              hint="0 to 100. Applies to cancellations from now on."
+              error={cancelOk ? undefined : 'Enter 0 to 100'}
+            />
           </Card>
           <Card style={s.form}>
             <Head

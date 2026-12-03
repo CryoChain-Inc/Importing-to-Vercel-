@@ -68,6 +68,8 @@ export interface OpsConfig {
   buyerMarkupPct: string;
   /** Percent taken off a unit's base price for farmers. */
   farmerDiscountPct: string;
+  /** Percent of the order total a buyer pays to cancel a paid order before the driver reaches the farm. */
+  cancelFeePct: string;
   supportPhone: string;
   supportEmail: string;
   updatedAt: string;
@@ -426,16 +428,23 @@ export async function savePriceSyncProvider(p: {
     p_key: p.key,
     p_enabled: p.enabled,
   });
-  if (error) throw new Error(error.message.includes('key is required') ? error.message : 'Could not save the provider.');
+  if (error)
+    throw new Error(
+      error.message.includes('key is required') ? error.message : 'Could not save the provider.',
+    );
 }
 
 export async function removePriceSyncProvider(id: string): Promise<void> {
-  fail('Could not remove the provider.')((await supabase.rpc('remove_price_sync_provider', { p_id: id })).error);
+  fail('Could not remove the provider.')(
+    (await supabase.rpc('remove_price_sync_provider', { p_id: id })).error,
+  );
 }
 
 /** ids is the whole chain in its new order. */
 export async function reorderPriceSyncProviders(ids: string[]): Promise<void> {
-  fail('Could not reorder the providers.')((await supabase.rpc('reorder_price_sync_providers', { p_ids: ids })).error);
+  fail('Could not reorder the providers.')(
+    (await supabase.rpc('reorder_price_sync_providers', { p_ids: ids })).error,
+  );
 }
 
 export interface PriceChange {
@@ -467,7 +476,9 @@ async function callPriceSync(body: Record<string, unknown>): Promise<any> {
   const res = (error as { context?: Response }).context;
   const j = res ? await res.json().catch(() => null) : null;
   if (j?.code === 'WORKER_RESOURCE_LIMIT')
-    throw new Error('The server ran out of compute on this step. Try again, or switch to a faster model.');
+    throw new Error(
+      'The server ran out of compute on this step. Try again, or switch to a faster model.',
+    );
   throw new Error(j?.error ?? j?.message ?? 'Could not update the prices.');
 }
 
@@ -475,10 +486,21 @@ async function callPriceSync(body: Record<string, unknown>): Promise<any> {
  * Runs the market-price refresh now, a few products per call so no single request runs long.
  * onProgress fires after every step; the final state is returned and never throws.
  */
-export async function syncPrices(onProgress: (p: PriceSyncProgress) => void): Promise<PriceSyncProgress> {
+export async function syncPrices(
+  onProgress: (p: PriceSyncProgress) => void,
+): Promise<PriceSyncProgress> {
   const p: PriceSyncProgress = {
-    checked: 0, total: 0, applied: 0, unchanged: 0, skipped: 0,
-    provider: null, model: null, changes: [], reasons: [], error: null, finished: false,
+    checked: 0,
+    total: 0,
+    applied: 0,
+    unchanged: 0,
+    skipped: 0,
+    provider: null,
+    model: null,
+    changes: [],
+    reasons: [],
+    error: null,
+    finished: false,
   };
   const why = new Map<string, number>();
   let offset = 0;
@@ -498,7 +520,10 @@ export async function syncPrices(onProgress: (p: PriceSyncProgress) => void): Pr
         const k = m ? m[1] : line;
         why.set(k, (why.get(k) ?? 0) + (m ? Number(m[2]) : 1));
       }
-      p.reasons = [...why].sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k, n]) => `${k} (${n})`);
+      p.reasons = [...why]
+        .sort((x, y) => y[1] - x[1])
+        .slice(0, 3)
+        .map(([k, n]) => `${k} (${n})`);
       if (r.done || r.next <= offset) break;
       offset = r.next;
       onProgress({ ...p });
@@ -540,7 +565,15 @@ export async function fetchPriceSyncRuns(limit = 2): Promise<PriceSyncHistoryRun
     let run = runs[runs.length - 1];
     if (!run || run.trigger !== r.trigger || last - t > 10 * 60_000) {
       if (runs.length === limit) break;
-      run = { at: r.run_at, trigger: r.trigger, applied: 0, unchanged: 0, skipped: 0, changes: [], sources: [] };
+      run = {
+        at: r.run_at,
+        trigger: r.trigger,
+        applied: 0,
+        unchanged: 0,
+        skipped: 0,
+        changes: [],
+        sources: [],
+      };
       runs.push(run);
       tally = new Map();
       tallies.set(run, tally);
@@ -550,7 +583,11 @@ export async function fetchPriceSyncRuns(limit = 2): Promise<PriceSyncHistoryRun
     run[r.outcome as 'applied' | 'unchanged' | 'skipped']++;
     if (r.outcome === 'applied') {
       for (const src of r.sources ?? []) {
-        const h = String(src).replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0].toLowerCase(); // older rows hold full URLs
+        const h = String(src)
+          .replace(/^https?:\/\//, '')
+          .replace(/^www\./, '')
+          .split('/')[0]
+          .toLowerCase(); // older rows hold full URLs
         tally.set(h, (tally.get(h) ?? 0) + 1);
       }
       run.changes.push({
@@ -560,12 +597,18 @@ export async function fetchPriceSyncRuns(limit = 2): Promise<PriceSyncHistoryRun
       });
     }
   }
-  for (const [run, t] of tallies) run.sources = [...t].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k]) => k);
+  for (const [run, t] of tallies)
+    run.sources = [...t]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([k]) => k);
   return runs;
 }
 
 /** Sends one small web-search question through a single provider and records whether it worked. */
-export async function testPriceSyncProvider(id: string): Promise<{ ok: boolean; ms: number; error?: string }> {
+export async function testPriceSyncProvider(
+  id: string,
+): Promise<{ ok: boolean; ms: number; error?: string }> {
   try {
     return await callPriceSync({ test: id });
   } catch (e) {
@@ -593,6 +636,7 @@ export async function fetchConfig(): Promise<OpsConfig> {
     maxTemp: s(data!.max_temp_c),
     buyerMarkupPct: s(data!.buyer_markup_pct),
     farmerDiscountPct: s(data!.farmer_discount_pct),
+    cancelFeePct: s(data!.cancel_fee_pct),
     supportPhone: s(data!.support_phone),
     supportEmail: s(data!.support_email),
     updatedAt: s(data!.updated_at),
@@ -609,12 +653,15 @@ export async function saveConfig(c: OpsConfig): Promise<void> {
       max_temp_c: num(c.maxTemp),
       buyer_markup_pct: num(c.buyerMarkupPct),
       farmer_discount_pct: num(c.farmerDiscountPct),
+      cancel_fee_pct: num(c.cancelFeePct),
       support_phone: c.supportPhone.trim() ? normalizePhone(c.supportPhone) : null,
       support_email: txt(c.supportEmail),
       updated_at: new Date().toISOString(),
     })
     .eq('id', true);
-  fail('Could not save settings (min temp must be below max; markup 0-100, discount 0-90).')(error);
+  fail(
+    'Could not save settings (min temp must be below max; markup 0-100, discount 0-90, cancellation charge 0-100).',
+  )(error);
 }
 
 export type StaffRole = 'driver' | 'ops';

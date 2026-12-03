@@ -5,10 +5,13 @@ import { Banner, Dialog, Pulse, Reveal, SkeletonCard } from '../../../components
 import { useNearEnd } from '../../../components/layout';
 import {
   cancelOrder,
+  cancelPaidOrder,
+  fetchCancelQuote,
   fetchSupportContact,
   orderStage,
   orderStatus,
   stillCollecting,
+  type CancelQuote,
   type Order,
   type OrderStage,
   type SupportContact,
@@ -109,7 +112,9 @@ export function Orders({
         error={error}
         onBack={() => onOpen(null)}
         onPay={onPay}
-        onCancel={() => run(() => cancelOrder(opened.id))}
+        onCancel={() =>
+          run(() => (opened.state === 'paid' ? cancelPaidOrder : cancelOrder)(opened.id))
+        }
       />
     );
 
@@ -231,20 +236,27 @@ function ShortageNote({ o, compact }: { o: Order; compact?: boolean }) {
   const total = o.refunds.reduce((n, r) => n + r.amount, 0);
   const paid = o.refunds.every((r) => r.refunded);
   const text = `${ghs(total)} ${paid ? 'refunded' : 'refund on its way'}`;
+  const cancelled = o.state === 'cancelled';
   return (
     <View
       style={s.alert}
       accessibilityRole="alert"
-      accessibilityLabel={`Some produce was short. ${text}`}
+      accessibilityLabel={`${cancelled ? 'Order cancelled' : 'Some produce was short'}. ${text}`}
     >
       <Icon name="alert" size={compact ? 16 : 20} color={colors.warningInk} />
       <View style={s.grow}>
         <Text style={s.alertTitle}>
-          {compact ? `Short supply · ${text}` : 'Some of your produce was short'}
+          {compact
+            ? `${cancelled ? 'Cancelled' : 'Short supply'} · ${text}`
+            : cancelled
+              ? 'Your order was cancelled'
+              : 'Some of your produce was short'}
         </Text>
         {compact ? null : (
           <Text style={s.meta}>
-            We could not supply everything you ordered.{' '}
+            {o.cancelFee != null
+              ? 'The service charge was kept.'
+              : 'We could not supply everything you ordered.'}{' '}
             {paid
               ? 'The money for it has been returned to you'
               : 'The money for it is being returned to you'}
@@ -342,6 +354,13 @@ function OrderDetail({
   const track = useOrderTracking(live ? o.id : null);
   const [support, setSupport] = useState<SupportContact | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  // Paid orders can be cancelled until the driver reaches the first farm; the server has the final say.
+  const [asked, setQuote] = useState<CancelQuote | null>(null);
+  const canAsk = o.state === 'paid' && !deliveredAt && o.progress.pickupsDone === 0;
+  useEffect(() => {
+    if (canAsk) fetchCancelQuote(o.id).then(setQuote, () => setQuote(null));
+  }, [canAsk, o.id]);
+  const quote = canAsk ? asked : null;
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   useEffect(() => {
@@ -431,7 +450,11 @@ function OrderDetail({
       {confirmCancel ? (
         <Dialog
           title="Cancel this order?"
-          subtitle={`Order ${o.code} will be cancelled and the produce held for you goes back on sale. This can't be undone.`}
+          subtitle={
+            quote?.allowed
+              ? `Order ${o.code} will be cancelled and the farmer is told the pickup is off. This can't be undone.`
+              : `Order ${o.code} will be cancelled and the produce held for you goes back on sale. This can't be undone.`
+          }
           onClose={() => setConfirmCancel(false)}
           footer={
             <View style={s.confirmRow}>
@@ -453,7 +476,28 @@ function OrderDetail({
             </View>
           }
         >
-          <View />
+          {quote?.allowed ? (
+            <View style={s.quote}>
+              <View style={s.row}>
+                <Text style={s.meta}>Order total</Text>
+                <Text style={s.v}>{ghs(o.amount)}</Text>
+              </View>
+              <View style={s.row}>
+                <Text style={s.meta}>Service charge ({quote.feePct}%)</Text>
+                <Text style={[s.v, s.fee]}>−{ghs(quote.fee)}</Text>
+              </View>
+              <View style={s.divider} />
+              <View style={s.row}>
+                <Text style={s.label}>You get back</Text>
+                <Text style={s.refund}>{ghs(quote.refund)}</Text>
+              </View>
+              <Text style={s.meta}>
+                Refunded to the account you paid with. It can take a few working days to show.
+              </Text>
+            </View>
+          ) : (
+            <View />
+          )}
         </Dialog>
       ) : null}
 
@@ -464,6 +508,28 @@ function OrderDetail({
       ) : null}
 
       {live ? <OrderLiveMap t={track} preparing={stage === 'preparing'} /> : null}
+
+      {quote?.allowed ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Cancel this order"
+          accessibilityHint={`Shows what you would get back. A ${quote.feePct} percent service charge applies.`}
+          disabled={busy}
+          onPress={() => setConfirmCancel(true)}
+          style={({ pressed }) => [s.cancelRow, pressed && s.pressed]}
+        >
+          <View style={s.cancelIcon}>
+            <Icon name="close" size={16} color={colors.dangerInk} />
+          </View>
+          <View style={s.grow}>
+            <Text style={s.cancelTitle}>Need to cancel?</Text>
+            <Text style={s.meta}>
+              You can until the driver reaches the farm. {quote.feePct}% service charge applies.
+            </Text>
+          </View>
+          <Text style={s.cancelCta}>Cancel</Text>
+        </Pressable>
+      ) : null}
 
       {stage === 'delivered' ? (
         <View style={s.done} accessibilityLabel="Order delivered">
@@ -570,13 +636,19 @@ function OrderDetail({
                 ? `Paid ${day(o.paidAt)}`
                 : 'Paid'
               : o.state === 'cancelled'
-                ? 'Not charged'
+                ? o.cancelFee == null
+                  ? 'Not charged'
+                  : `Service charge ${ghs(o.cancelFee)}`
                 : 'Not paid yet'}
           </Text>
         </View>
         {o.refunds.map((r, i) => (
           <View key={i} style={s.row}>
-            <Text style={s.meta}>Refund for what we could not supply</Text>
+            <Text style={s.meta}>
+              {o.cancelFee == null
+                ? 'Refund for what we could not supply'
+                : 'Refund after service charge'}
+            </Text>
             <Text style={s.v}>
               {ghs(r.amount)} · {r.refunded ? 'Refunded' : 'Being processed'}
             </Text>
@@ -670,6 +742,39 @@ function OrderDetail({
 const styles = (c: Record<ColorToken, string>) => ({
   confirmRow: { flexDirection: 'row' as const, gap: 10 },
   confirmBtn: { flex: 1 },
+  quote: {
+    gap: 10,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: c.surfaceSunken,
+  },
+  fee: { color: c.dangerInk },
+  refund: {
+    fontFamily: fonts.heading,
+    fontSize: 24,
+    color: c.brandInk,
+    fontVariant: ['tabular-nums' as const],
+  },
+  cancelRow: {
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: 12,
+    padding: 14,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: c.borderSubtle,
+    backgroundColor: c.surfaceCard,
+  },
+  cancelIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    backgroundColor: c.dangerTint,
+  },
+  cancelTitle: { fontFamily: fonts.sansBold, fontSize: 15, color: c.ink },
+  cancelCta: { fontFamily: fonts.sansBold, fontSize: 14, color: c.dangerInk },
   list: { gap: 14 },
   headRow: {
     flexDirection: 'row' as const,

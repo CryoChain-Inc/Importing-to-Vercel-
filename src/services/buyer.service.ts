@@ -21,6 +21,8 @@ export interface Order {
   state: OrderState;
   createdAt: string;
   paidAt: string | null;
+  /** Service charge kept when the buyer cancelled a paid order; null otherwise. */
+  cancelFee: number | null;
   items: OrderItem[];
   deliveryAddress: string;
   /** Money owed back for produce that could not be supplied. */
@@ -176,7 +178,7 @@ export async function fetchOrders(limit = ORDERS_PAGE, offset = 0): Promise<Orde
     supabase
       .from('orders')
       .select(
-        'id, code, amount, state, created_at, paid_at, delivery_address, order_items(unit, kg, line_total, products(name)), payments(status, created_at), refunds(amount, status)',
+        'id, code, amount, state, created_at, paid_at, cancel_fee, delivery_address, order_items(unit, kg, line_total, products(name)), payments(status, created_at), refunds(amount, status)',
       )
       .order('created_at', { ascending: false })
       .range(offset, offset + limit - 1),
@@ -192,6 +194,7 @@ export async function fetchOrders(limit = ORDERS_PAGE, offset = 0): Promise<Orde
     state: r.state,
     createdAt: r.created_at,
     paidAt: r.paid_at,
+    cancelFee: r.cancel_fee == null ? null : Number(r.cancel_fee),
     progress: {
       pickupsTotal: stops.get(r.id)?.pickups_total ?? 0,
       pickupsDone: stops.get(r.id)?.pickups_done ?? 0,
@@ -224,6 +227,45 @@ export async function cancelOrder(id: string): Promise<void> {
       'order cannot be cancelled': 'This order can no longer be cancelled.',
       'Could not find the function':
         'Cancelling orders is not available yet. Apply the latest database update, then try again.',
+    },
+    'Could not cancel that order.',
+  );
+}
+
+export interface CancelQuote {
+  allowed: boolean;
+  feePct: number;
+  fee: number;
+  refund: number;
+}
+
+/** Whether a paid order can still be cancelled (the driver has not reached the first farm), and what it would cost. */
+export async function fetchCancelQuote(id: string): Promise<CancelQuote | null> {
+  const { data, error } = await supabase.rpc('order_cancel_quote', { p_order: id });
+  if (error || !data?.[0]) return null;
+  const q = data[0];
+  return {
+    allowed: q.allowed,
+    feePct: Number(q.fee_pct),
+    fee: Number(q.fee),
+    refund: Number(q.refund),
+  };
+}
+
+/** Cancels a paid order. The server decides again, so a driver arriving a moment ago still blocks it. */
+export async function cancelPaidOrder(id: string): Promise<void> {
+  await requireUserId();
+  const { error } = await supabase.rpc('cancel_paid_order', { p_order_id: id });
+  rpcError(
+    error,
+    {
+      'not signed in': 'Sign in again to continue.',
+      'order cannot be cancelled': 'This order can no longer be cancelled.',
+      'driver already at the farm':
+        'The driver has already reached the farm, so this order can no longer be cancelled.',
+      'refund in progress': 'A refund is already in progress for this order. Contact support.',
+      'Could not find the function':
+        'Cancelling paid orders is not available yet. Apply the latest database update, then try again.',
     },
     'Could not cancel that order.',
   );
