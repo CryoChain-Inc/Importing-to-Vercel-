@@ -1,12 +1,14 @@
 import { requireUserId, supabase } from './supabase';
 import {
+  fetchDistanceRate,
   fetchTruckHourRates,
+  type DistanceRate,
+  type DistanceUnit,
   type TruckBooking,
   type TruckHourRate,
-  type TruckPurpose,
 } from './truck.service';
 
-export type { TruckHourRate };
+export type { DistanceRate, DistanceUnit, TruckHourRate };
 
 export interface OpsTruckBooking extends TruckBooking {
   buyer: string;
@@ -33,6 +35,21 @@ const fail = (
 
 export async function fetchOpsHourRates(): Promise<TruckHourRate[]> {
   return fetchTruckHourRates();
+}
+
+export const fetchOpsDistanceRate = (): Promise<DistanceRate | null> => fetchDistanceRate();
+
+export async function saveDistanceRate(price: number, unit: DistanceUnit): Promise<void> {
+  await requireUserId();
+  const { error } = await supabase.rpc('set_truck_distance_rate', { p_price: price, p_unit: unit });
+  fail(
+    error,
+    {
+      'ops only': 'Only operations can set the trip rate.',
+      'price for each distance': 'Enter the price for each kilometre or mile.',
+    },
+    'Could not save the trip rate.',
+  );
 }
 
 export async function addHourRate(hours: number, price: number): Promise<void> {
@@ -79,16 +96,17 @@ export async function deleteHourRate(id: string): Promise<void> {
 
 export async function fetchOpsTruckBookings(): Promise<OpsTruckBooking[]> {
   const columns =
-    'id, code, purpose, pickup_label, dropoff_label, distance_km, amount, pickup_at, booked_hours, hourly_price, elapsed_minutes, driver_id, driver_name, driver_phone, driver_plate, driver_vehicle, buyer_name, buyer_phone, started_at, completed_at, state, created_at, buyers(organization_name), truck_payments(status, created_at)';
-  let { data, error } = await supabase
+    'id, code, pickup_label, dropoff_label, distance_km, amount, pickup_at, booked_hours, hourly_price, elapsed_minutes, booking_type, distance_unit, price_per_km, driver_id, driver_name, driver_phone, driver_plate, driver_vehicle, buyer_name, buyer_phone, started_at, completed_at, state, created_at, buyers(organization_name), truck_payments(status, created_at)';
+  type Rows = { data: any[] | null; error: { message: string } | null };
+  let { data, error } = (await supabase
     .from('truck_bookings')
     .select(columns)
-    .order('created_at', { ascending: false });
-  if (error && /booked_hours|hourly_price|elapsed_minutes/.test(error.message)) {
+    .order('created_at', { ascending: false })) as unknown as Rows;
+  if (error && /booked_hours|hourly_price|elapsed_minutes|booking_type|distance_unit|price_per_km/.test(error.message)) {
     ({ data, error } = await supabase
       .from('truck_bookings')
       .select(
-        'id, code, purpose, pickup_label, dropoff_label, distance_km, amount, pickup_at, driver_id, driver_name, driver_phone, driver_plate, driver_vehicle, state, created_at, buyers(organization_name), truck_payments(status, created_at)',
+        'id, code, pickup_label, dropoff_label, distance_km, amount, pickup_at, driver_id, driver_name, driver_phone, driver_plate, driver_vehicle, state, created_at, buyers(organization_name), truck_payments(status, created_at)',
       )
       .order('created_at', { ascending: false }));
   }
@@ -96,7 +114,9 @@ export async function fetchOpsTruckBookings(): Promise<OpsTruckBooking[]> {
   return (data ?? []).map((r: any) => ({
     id: r.id,
     code: r.code,
-    purpose: r.purpose as TruckPurpose,
+    type: r.booking_type === 'distance' ? 'distance' : 'hourly',
+    distanceUnit: r.distance_unit === 'mi' ? 'mi' : 'km',
+    pricePerUnit: Number(r.price_per_km ?? 0),
     pickupLabel: r.pickup_label,
     dropoffLabel: r.dropoff_label,
     distanceKm: Number(r.distance_km ?? 0),

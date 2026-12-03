@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import * as Location from 'expo-location';
 import { Button, Input } from '../../../components/common';
 import { Banner } from '../../../components/feedback';
-import { TripMap } from '../../buyer/components/TripMap';
+import { TripRouteMap } from './TripRouteMap';
 import {
   completeTruckTrip,
   fetchStartCode,
@@ -42,6 +42,7 @@ export function TripProgress({
   const [error, setError] = useState<string | null>(null);
   const [sharing, setSharing] = useState<'pending' | 'on' | 'off'>('pending');
   const [now, setNow] = useState(Date.now());
+  const hourly = booking.type === 'hourly';
   const paid = booking.state === 'paid';
   const started = paid && !!startedAt;
   const ended = !!completedAt;
@@ -169,7 +170,13 @@ export function TripProgress({
   return (
     <View style={s.wrap}>
       {from && to ? (
-        <TripMap pickup={from} dropoff={to} driver={started ? driver : null} height={220} />
+        <TripRouteMap
+          pickup={from}
+          dropoff={booking.type === 'distance' ? to : null}
+          truck={started && !ended ? driver : null}
+          truckName={booking.driverName}
+          height={220}
+        />
       ) : null}
       {paid && !started && role === 'buyer' ? (
         <View style={s.codeBox}>
@@ -177,7 +184,9 @@ export function TripProgress({
           <Text style={s.code}>{code ?? '————'}</Text>
           <Text style={s.meta}>
             {code
-              ? 'Time on the truck starts only after the driver enters this code at the pickup.'
+              ? hourly
+                ? 'Your hours start only after the driver enters this code at the pickup.'
+                : 'The trip starts only after the driver enters this code at the pickup.'
               : 'The start code appears after the latest database update is applied.'}
           </Text>
         </View>
@@ -185,8 +194,8 @@ export function TripProgress({
       {paid && !started && role === 'driver' ? (
         <View style={s.form}>
           <Text style={s.meta}>
-            When you reach the pickup, ask the buyer for this code. Entering it starts the billed
-            time.
+            When you reach the pickup, ask the buyer for this code. Entering it starts the trip
+            {hourly ? ' and the booked hours' : ''}.
           </Text>
           <Input
             label="Start code from the buyer"
@@ -207,7 +216,7 @@ export function TripProgress({
       ) : null}
       {started && startedAt ? (
         <Text style={s.clock}>
-          {ended ? 'Time on this trip' : 'Time running'} ·{' '}
+          {ended ? 'Time on this trip' : hourly ? 'Time running' : 'Trip time'} ·{' '}
           {elapsedLabel(startedAt, completedAt, now)}
           {booking.bookedHours ? ` of ${hoursLabel(booking.bookedHours)} booked` : ''}
         </Text>
@@ -223,15 +232,17 @@ export function TripProgress({
         <Text style={s.meta}>
           {sharing === 'off'
             ? 'Allow location so the buyer can follow the truck.'
-            : 'Trip started. Your location is shared with the buyer. End the trip when you reach the drop-off — that stops the clock.'}
+            : hourly
+              ? 'Trip started. Your location is shared with the buyer. End the trip when the booked time is done — that stops the clock.'
+              : 'Trip started. Your location is shared with the buyer. End the trip when you reach the drop-off.'}
         </Text>
       ) : null}
       {started && !ended && role === 'driver' ? (
         confirmEnd ? (
           <View style={s.form}>
             <Text style={s.meta}>
-              End this trip at the drop-off? Billed time stops, the buyer will see it as finished,
-              and live location stops.
+              {hourly ? 'End this trip? The clock stops' : 'End this trip at the drop-off? The trip finishes'},
+              the buyer will see it as finished, and live location stops.
             </Text>
             {error ? <Banner text={error} /> : null}
             <Button label="End trip" size="sm" loading={busy} onPress={finish} />

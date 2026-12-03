@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { fonts } from '../../theme';
+import { fonts, useTheme } from '../../theme';
+import { mapStyle } from './mapKit';
 import type { MapTarget } from './MapCanvas';
 
 const KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_WEB_KEY;
@@ -31,6 +32,8 @@ export function MapCanvas({
   target: MapTarget;
   onSettle: (latitude: number, longitude: number) => void;
 }) {
+  const dark = useTheme().mode === 'dark';
+  const darkRef = useRef(dark);
   const host = useRef<View>(null);
   const map = useRef<any>(null);
   const settle = useRef(onSettle);
@@ -55,6 +58,8 @@ export function MapCanvas({
           disableDefaultUI: true,
           zoomControl: true,
           clickableIcons: false,
+          styles: mapStyle(darkRef.current),
+          backgroundColor: darkRef.current ? '#141d18' : '#eef3ea',
           gestureHandling: 'greedy',
         });
         m.addListener('idle', () => {
@@ -80,6 +85,11 @@ export function MapCanvas({
     // The map is created once; later moves go through the target effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    darkRef.current = dark;
+    map.current?.setOptions({ styles: mapStyle(dark) });
+  }, [dark]);
 
   useEffect(() => {
     map.current?.panTo({ lat: target.latitude, lng: target.longitude });

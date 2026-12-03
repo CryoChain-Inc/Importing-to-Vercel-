@@ -1,6 +1,8 @@
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import React, { useEffect, useRef } from 'react';
 import { Platform, StyleSheet } from 'react-native';
+import { useTheme } from '../../theme';
+import { mapStyle } from './mapKit';
 import MapView, { PROVIDER_GOOGLE, type Region } from 'react-native-maps';
 
 // Expo Go on iOS has no Google Maps SDK, so it falls back to Apple Maps; dev/production builds use Google tiles.
@@ -24,6 +26,7 @@ export function MapCanvas({
   target: MapTarget;
   onSettle: (latitude: number, longitude: number) => void;
 }) {
+  const dark = useTheme().mode === 'dark';
   const map = useRef<MapView>(null);
   const first = useRef(true);
 
@@ -48,6 +51,7 @@ export function MapCanvas({
       ref={map}
       style={StyleSheet.absoluteFill}
       provider={PROVIDER}
+      customMapStyle={mapStyle(dark)}
       initialRegion={{
         latitude: target.latitude,
         longitude: target.longitude,

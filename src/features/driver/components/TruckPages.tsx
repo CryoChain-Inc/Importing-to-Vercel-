@@ -12,6 +12,9 @@ import { BackButton, openMaps, openPhone, placed, QuickActions, RowCard } from '
 const when = (iso: string) =>
   new Date(iso).toLocaleString('en-GH', { dateStyle: 'medium', timeStyle: 'short' });
 
+const distanceText = (t: TruckBooking) =>
+  `${(t.distanceUnit === 'mi' ? t.distanceKm / 1.609344 : t.distanceKm).toFixed(1)} ${t.distanceUnit}`;
+
 export function truckStatus(t: TruckBooking): {
   label: string;
   tone: 'success' | 'warning' | 'info';
@@ -53,8 +56,8 @@ export function TruckList({
         return (
           <RowCard
             key={t.id}
-            title={`${t.pickupLabel} → ${t.dropoffLabel}`}
-            sub={`${t.code} · ${when(t.pickupAt)}`}
+            title={t.type === 'hourly' ? t.pickupLabel : `${t.pickupLabel} → ${t.dropoffLabel}`}
+            sub={`${t.code} · ${t.type === 'hourly' ? hoursLabel(t.bookedHours) : distanceText(t)} · ${when(t.pickupAt)}`}
             right={past ? undefined : <Badge label={status.label} tone={status.tone} />}
             onPress={() => onOpen(t.id)}
           />
@@ -75,7 +78,8 @@ export function TruckDetail({
 }) {
   const s = useThemedStyles(styles);
   const status = truckStatus(trip);
-  const target = trip.startedAt
+  const hourly = trip.type === 'hourly';
+  const target = trip.startedAt && !hourly
     ? { label: 'Drop-off', lat: trip.dropoffLat, lng: trip.dropoffLng }
     : { label: 'Pickup', lat: trip.pickupLat, lng: trip.pickupLng };
   const actions = [
@@ -101,14 +105,16 @@ export function TruckDetail({
           <Text style={s.code}>{trip.code}</Text>
           <Badge label={status.label} tone={status.tone} />
         </View>
+        <View style={s.kindRow}>
+          <Badge label={hourly ? 'By the hour' : 'Trip A to B'} tone="neutral" />
+          <Text style={s.job}>{hourly ? hoursLabel(trip.bookedHours) : distanceText(trip)}</Text>
+        </View>
         <View style={s.route}>
-          <Stop tag="From" text={trip.pickupLabel} />
-          <Stop tag="To" text={trip.dropoffLabel} />
+          <Stop tag={hourly ? 'Meet the buyer at' : 'Pickup'} text={trip.pickupLabel} />
+          {hourly ? null : <Stop tag="Drop-off" text={trip.dropoffLabel} />}
         </View>
         <Text style={s.meta}>
-          {when(trip.pickupAt)}
-          {trip.bookedHours ? ` · ${hoursLabel(trip.bookedHours)}` : ''} · Buyer{' '}
-          {trip.buyerName || 'Buyer'}
+          {when(trip.pickupAt)} · Buyer {trip.buyerName || 'Buyer'}
         </Text>
         <QuickActions items={actions} />
       </Card>
@@ -152,6 +158,8 @@ const styles = (c: Record<ColorToken, string>) => ({
     gap: 8,
   },
   code: { fontFamily: fonts.sansBold, fontSize: 14, color: c.inkMuted },
+  kindRow: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 10 },
+  job: { fontFamily: fonts.heading, fontSize: 18, color: c.ink },
   route: { gap: 12 },
   stop: { gap: 2 },
   tag: {

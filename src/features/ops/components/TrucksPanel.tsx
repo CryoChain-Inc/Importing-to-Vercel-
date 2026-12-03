@@ -8,11 +8,15 @@ import {
   cancelOpsTruckBooking,
   confirmTruckPayment,
   deleteHourRate,
+  fetchOpsDistanceRate,
   fetchOpsHourRates,
   fetchOpsTruckBookings,
   fetchTruckDriverOptions,
+  saveDistanceRate,
   saveHourRate,
   saveTruckFare,
+  type DistanceRate,
+  type DistanceUnit,
   type OpsTruckBooking,
   type TruckDriverOption,
   type TruckHourRate,
@@ -29,6 +33,7 @@ export function TrucksPanel() {
   const { colors } = useTheme();
   const [loaded, setLoaded] = useState(false);
   const [rates, setRates] = useState<TruckHourRate[]>([]);
+  const [distance, setDistance] = useState<DistanceRate | null>(null);
   const [adding, setAdding] = useState(false);
   const [hours, setHours] = useState('');
   const [price, setPrice] = useState('');
@@ -39,8 +44,13 @@ export function TrucksPanel() {
 
   async function load() {
     try {
-      const [packages, rows] = await Promise.all([fetchOpsHourRates(), fetchOpsTruckBookings()]);
+      const [packages, rows, perDistance] = await Promise.all([
+        fetchOpsHourRates(),
+        fetchOpsTruckBookings(),
+        fetchOpsDistanceRate().catch(() => null),
+      ]);
       setRates(packages);
+      setDistance(perDistance);
       setBookings(rows);
       setFares(Object.fromEntries(rows.map((b) => [b.id, String(b.amount)])));
       setLoadError(null);
@@ -84,6 +94,9 @@ export function TrucksPanel() {
           note="Allotted by hand"
         />
       </StatGrid>
+      <Reveal>
+        <DistanceRateCard key={distance ? `${distance.price}${distance.unit}` : 'none'} rate={distance} busy={busy} run={run} />
+      </Reveal>
       <Reveal>
         <Card style={s.form}>
           <View style={s.top}>
@@ -220,15 +233,18 @@ export function TrucksPanel() {
                     timeStyle: 'short',
                   })}
                 />
-                <Fact label="Type" value={b.purpose === 'transfer' ? 'Transfer' : 'Pick up'} />
-                {b.bookedHours ? (
+                <Fact label="Type" value={b.type === 'distance' ? 'Trip A to B' : 'By the hour'} />
+                {b.type === 'hourly' && b.bookedHours ? (
                   <Fact
                     label="Package"
                     value={`${hoursLabel(b.bookedHours)}${b.hourlyPrice ? ` · ${ghs(b.hourlyPrice)}/h` : ''}`}
                   />
                 ) : null}
-                {b.distanceKm ? (
-                  <Fact label="Distance" value={`${b.distanceKm.toFixed(1)} km`} />
+                {b.type === 'distance' && b.distanceKm ? (
+                  <Fact
+                    label="Distance"
+                    value={`${(b.distanceUnit === 'mi' ? b.distanceKm / 1.609344 : b.distanceKm).toFixed(1)} ${b.distanceUnit} · ${ghs(b.pricePerUnit)}/${b.distanceUnit}`}
+                  />
                 ) : null}
                 {b.startedAt ? (
                   <Fact
@@ -301,6 +317,64 @@ export function TrucksPanel() {
         ))}
       </View>
     </View>
+  );
+}
+
+const UNIT_LABEL: Record<DistanceUnit, string> = { km: 'Per kilometre', mi: 'Per mile' };
+
+/** What buyers pay for a point-to-point trip: this price for every km or mile between the two places. */
+function DistanceRateCard({
+  rate,
+  busy,
+  run,
+}: {
+  rate: DistanceRate | null;
+  busy: boolean;
+  run: (fn: () => Promise<void>) => void;
+}) {
+  const s = useThemedStyles(styles);
+  const [unit, setUnit] = useState<DistanceUnit>(rate?.unit ?? 'km');
+  const [price, setPrice] = useState(rate ? String(rate.price) : '');
+  const next = Number(price);
+  const changed = !rate || rate.unit !== unit || rate.price !== next;
+  return (
+    <Card style={s.form}>
+      <View style={s.top}>
+        <View style={s.grow}>
+          <Text style={s.title}>Trip rate</Text>
+          <Text style={s.meta}>
+            Buyers going from A to B pay this for every {unit === 'mi' ? 'mile' : 'kilometre'} of
+            the trip.
+          </Text>
+        </View>
+        <Badge
+          label={rate ? `${ghs(rate.price)} / ${rate.unit}` : 'Not set'}
+          tone={rate ? 'info' : 'warning'}
+        />
+      </View>
+      <ChoiceChips
+        label="Charge by"
+        options={Object.values(UNIT_LABEL)}
+        value={UNIT_LABEL[unit]}
+        onChange={(v) => setUnit(v === UNIT_LABEL.mi ? 'mi' : 'km')}
+      />
+      <View style={s.addRow}>
+        <Input
+          label={`Price per ${unit === 'mi' ? 'mile' : 'km'} (GH₵)`}
+          value={price}
+          onChangeText={setPrice}
+          keyboardType="decimal-pad"
+          style={s.rateInput}
+        />
+        <Button
+          size="sm"
+          label="Save rate"
+          loading={busy}
+          disabled={!(next > 0) || !changed}
+          onPress={() => run(() => saveDistanceRate(next, unit))}
+        />
+      </View>
+    </Card>
   );
 }
 

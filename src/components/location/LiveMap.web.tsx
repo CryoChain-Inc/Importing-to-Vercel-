@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
-import { loadScript } from '../../features/buyer/components/TripMap';
+import { loadScript } from './loadScript';
 import { useTheme } from '../../theme';
 import type { LiveMapProps } from './liveMapTypes';
 import { MapRecenter } from './MapRecenter';

@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { mapStyle } from '../../components/location/mapKit';
 import type { ReportPoint } from '../../services/report.service';
 import { fonts, useTheme } from '../../theme';
-import { loadScript } from '../buyer/components/TripMap';
+import { loadScript } from '../../components/location/loadScript';
 import { rampRgb } from './heat';
 import type { HeatCanvasProps } from './heatTypes';
 
