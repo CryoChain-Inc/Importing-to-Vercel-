@@ -257,9 +257,12 @@ export function OpsHome({ account }: { account: Account }) {
         <Reveal key={tab}>
           <DashboardPanel data={core} drivers={rest?.drivers ?? null} onGo={go} />
         </Reveal>
+      ) : tab === 'supply' ? (
+        <Reveal key={tab}>
+          <SupplyPanel {...page} />
+        </Reveal>
       ) : data ? (
         <Reveal key={tab}>
-          {tab === 'supply' ? <SupplyPanel supply={data.supply} {...page} /> : null}
           {tab === 'farmers' ? <FarmersPanel {...page} /> : null}
           {tab === 'report' ? <FarmerReport /> : null}
           {tab === 'buyers' ? <BuyersPanel {...page} /> : null}

@@ -186,24 +186,76 @@ export async function fetchSupply(): Promise<SupplyRow[]> {
   return (data ?? []).map((r) => toSupply(r, left));
 }
 
-/** One page of farmers' listings, newest first. */
-export async function fetchSupplyPage(page: number): Promise<Paged<SupplyRow>> {
+/** One product (a product in one unit) on the supply page: what farmers listed and what is still unsold. */
+export interface SupplyProduct {
+  key: string;
+  product: string;
+  unit: string;
+  kg: number;
+  left: number;
+  listings: number;
+  farmers: number;
+  latest: string;
+  image: string | null;
+}
+
+export interface SupplyNewest {
+  id: string;
+  product: string;
+  unit: string;
+  weightKg: number;
+  farmer: string;
+  locality: string;
+  createdAt: string;
+  image: string | null;
+}
+
+export type SupplyHealth = 'plenty' | 'low' | 'out';
+
+/** One page of products for a search, health filter and sort, plus catalogue-wide counts and the newest listings. */
+export interface SupplyView extends Paged<SupplyProduct> {
+  counts: Record<'all' | SupplyHealth, number>;
+  listings: number;
+  farmers: number;
+  newest: SupplyNewest[];
+}
+
+export async function fetchSupplyView(
+  page: number,
+  q: string,
+  show: string,
+  sort: string,
+): Promise<SupplyView> {
   const [from, to] = pageRange(page);
-  const { data, error, count } = await supabase
-    .from('produce_listings')
-    .select(SUPPLY_COLS, { count: 'exact' })
-    .order('created_at', { ascending: false })
-    .range(from, to);
+  const { data, error } = await supabase.rpc('ops_supply_view', {
+    p_q: q,
+    p_show: show,
+    p_sort: sort,
+    p_limit: to - from + 1,
+    p_offset: from,
+  });
   fail('Could not load supply.')(error);
+  return data as SupplyView;
+}
+
+/** Every farmer's listing of one product in one unit, newest first. */
+export async function fetchProductSupply(product: string, unit: string): Promise<SupplyRow[]> {
+  const { data, error } = await supabase
+    .from('produce_listings')
+    .select(SUPPLY_COLS)
+    .eq('product', product)
+    .eq('unit', unit)
+    .order('created_at', { ascending: false });
+  fail('Could not load this product.')(error);
   const ids = (data ?? []).map((r: any) => r.id as string);
   const stock = ids.length
     ? await supabase.from('listing_stock').select('listing_id, remaining_kg').in('listing_id', ids)
     : null;
-  fail('Could not load supply.')(stock?.error);
+  fail('Could not load this product.')(stock?.error);
   const left = new Map(
     (stock?.data ?? []).map((r) => [r.listing_id as string, Number(r.remaining_kg)]),
   );
-  return { rows: (data ?? []).map((r) => toSupply(r, left)), total: count ?? 0 };
+  return (data ?? []).map((r) => toSupply(r, left));
 }
 
 export async function fetchCategories(): Promise<Category[]> {

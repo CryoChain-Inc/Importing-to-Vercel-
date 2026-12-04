@@ -279,16 +279,16 @@ const NONE: never[] = []; // stable, so effects keyed on `rows` don't re-run whi
  * One server-fetched page driven by the URL: `page` and `q` come from `params`, edits go back through `setParams`.
  * Refetches when page, search or `rev` changes. `switching` is true while a new page/search/filter loads (not for a refresh after an edit). `text` is the live search box; `q` follows it after a short pause.
  */
-export function useServerPage<T>(
+export function useServerPage<R extends Paged<unknown>>(
   params: Params,
   setParams: (p: Params, replace?: boolean) => void,
   rev: number,
-  fetchPage: (page: number, q: string) => Promise<Paged<T>>,
+  fetchPage: (page: number, q: string) => Promise<R>,
 ) {
   const page = Math.max(1, Number(params.page) || 1);
   const q = params.q ?? '';
   const [text, setText] = useState(q);
-  const [result, setResult] = useState<(Paged<T> & { key: string; view: string }) | null>(null);
+  const [result, setResult] = useState<(R & { key: string; view: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const view = JSON.stringify(params);
   const key = `${rev}|${view}`; // any filter in the URL (e.g. state) refetches
@@ -323,7 +323,9 @@ export function useServerPage<T>(
     q,
     text,
     setText,
-    rows: result?.rows ?? (NONE as T[]),
+    /** The whole last response, for anything a page fetch returns beside its rows. */
+    data: result as R | null,
+    rows: (result?.rows ?? NONE) as R['rows'],
     total: result?.total ?? 0,
     loading: !result || result.key !== key,
     switching: !result || result.view !== view,
