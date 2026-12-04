@@ -15,7 +15,7 @@ import { useLiveReload } from '../../../services/liveReload';
 import type { Account } from '../../../types/auth';
 import { BuyersPanel } from '../components/BuyersPanel';
 import { ConfigPanel } from '../components/ConfigPanel';
-import { DashboardPanel } from '../components/DashboardPanel';
+import { DashboardPanel, DashboardSkeleton } from '../components/DashboardPanel';
 import { FarmerReport } from '../../report/FarmerReport';
 import { FarmersPanel } from '../components/FarmersPanel';
 import { PaymentsPanel } from '../components/PaymentsPanel';
@@ -301,7 +301,9 @@ export function OpsHome({ account }: { account: Account }) {
             </>
           ) : null}
         </Reveal>
-      ) : error ? null : (
+      ) : error ? null : tab === 'dashboard' ? (
+        <DashboardSkeleton />
+      ) : (
         <PanelSkeleton />
       )}
     </OpsShell>
