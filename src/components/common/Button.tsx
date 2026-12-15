@@ -25,6 +25,8 @@ export interface ButtonProps {
   icon?: IconName;
   loading?: boolean;
   disabled?: boolean;
+  /** For narrow, equal-width slots: tighter padding, a plain icon without its chip, and a label that stays on one line (shrinking if it must). */
+  compact?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -45,6 +47,7 @@ export function Button({
   icon,
   loading = false,
   disabled = false,
+  compact = false,
   style,
 }: ButtonProps) {
   const { colors } = useTheme();
@@ -71,6 +74,7 @@ export function Button({
         variant === 'outline' ? s.outline : null,
         variant === 'danger' ? s.danger : null,
         quiet ? s.off : null,
+        compact ? s.compact : null,
         hovered && !off ? s.hovered : null,
         pressed && !off ? s.pressed : null,
         focused ? focusRing(colors.focusRing) : null,
@@ -78,12 +82,15 @@ export function Button({
       ]}
     >
       {isPrimary && !quiet ? <View pointerEvents="none" style={s.sheen} /> : null}
-      <View style={s.row}>
+      <View style={[s.row, compact && s.rowCompact]}>
         {loading ? <ActivityIndicator size="small" color={textColor} /> : null}
         <Text
+          numberOfLines={compact ? 1 : undefined}
+          adjustsFontSizeToFit={compact}
+          minimumFontScale={compact ? 0.8 : undefined}
           style={[
             s.text,
-            size === 'sm' && s.textSm,
+            (size === 'sm' || compact) && s.textSm,
             size === 'lg' && s.textLg,
             { color: textColor },
           ]}
@@ -91,7 +98,7 @@ export function Button({
           {label}
         </Text>
         {!loading && icon ? (
-          size === 'sm' ? (
+          size === 'sm' || compact ? (
             <Icon name={icon} size={16} color={textColor} />
           ) : (
             <View
@@ -144,7 +151,9 @@ const styles = (c: Record<ColorToken, string>) => ({
   off: { backgroundColor: c.offBg, opacity: 1, shadowOpacity: 0, elevation: 0 },
   hovered: { transform: [{ translateY: -1 }] },
   pressed: { transform: [{ scale: 0.97 }] },
+  compact: { paddingHorizontal: 8 },
   row: { flexDirection: 'row' as const, alignItems: 'center' as const, gap: 10 },
+  rowCompact: { gap: 5, maxWidth: '100%' as const },
   chip: {
     width: 32,
     height: 32,
