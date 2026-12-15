@@ -83,6 +83,7 @@ export function QuickActions({
           icon={it.icon}
           label={it.label}
           onPress={it.onPress}
+          compact
           style={s.quickBtn}
         />
       ))}
@@ -180,7 +181,8 @@ const styles = (c: Record<ColorToken, string>) => ({
   },
   meta: { fontFamily: fonts.sansRegular, fontSize: 14, lineHeight: 20, color: c.inkMuted },
   quick: { flexDirection: 'row' as const, gap: 8 },
-  quickBtn: { flex: 1 },
+  // Size to the label first, then share what is left, so a longer label ("Go to pickup") gets more room.
+  quickBtn: { flexGrow: 1, flexShrink: 1 },
   row: {
     flexDirection: 'row' as const,
     alignItems: 'center' as const,

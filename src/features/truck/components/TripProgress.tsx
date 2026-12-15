@@ -13,7 +13,7 @@ import {
   type TruckBooking,
 } from '../../../services/truck.service';
 import { fonts, useThemedStyles, type ColorToken } from '../../../theme';
-import { elapsedLabel, hoursLabel } from '../../../utils/duration';
+import { elapsedLabel, hoursLabel, remainingLabel } from '../../../utils/duration';
 
 const placed = (lat: number, lng: number) =>
   Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
@@ -216,9 +216,10 @@ export function TripProgress({
       ) : null}
       {started && startedAt ? (
         <Text style={s.clock}>
-          {ended ? 'Time on this trip' : hourly ? 'Time running' : 'Trip time'} ·{' '}
-          {elapsedLabel(startedAt, completedAt, now)}
-          {booking.bookedHours ? ` of ${hoursLabel(booking.bookedHours)} booked` : ''}
+          {!ended && hourly && booking.bookedHours
+            ? // While the clock runs, show what is left rather than what was used.
+              `${remainingLabel(startedAt, booking.bookedHours, now)} (${hoursLabel(booking.bookedHours)} booked)`
+            : `${ended ? 'Time on this trip' : hourly ? 'Time running' : 'Trip time'} · ${elapsedLabel(startedAt, completedAt, now)}${booking.bookedHours ? ` of ${hoursLabel(booking.bookedHours)} booked` : ''}`}
         </Text>
       ) : null}
       {started && !ended && role === 'buyer' ? (

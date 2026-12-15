@@ -81,20 +81,16 @@ export function OpsShell({
   return (
     <KeyboardAvoidingView behavior="padding" style={[s.root, wide && s.rootWide]}>
       {wide ? (
-        <View style={s.rail}>
-          <Brand />
-          <ScrollView
-            style={s.railScroll}
-            contentContainerStyle={s.railList}
-            showsVerticalScrollIndicator={false}
-          >
+        <ScrollView style={s.rail} contentContainerStyle={s.railContent}>
+          <View style={s.railList}>
+            <Brand />
             {groups.map((g) => (
               <View key={g.title} style={s.group}>
                 <Text style={s.groupTitle}>{g.title}</Text>
                 {g.items.map((it) => item(it, true))}
               </View>
             ))}
-          </ScrollView>
+          </View>
           <View style={s.foot}>
             <View style={s.who}>
               <View style={s.avatar}>
@@ -110,7 +106,7 @@ export function OpsShell({
             </View>
             <Button label="Sign out" icon="logOut" variant="ghost" size="sm" onPress={onSignOut} />
           </View>
-        </View>
+        </ScrollView>
       ) : (
         <View style={s.top}>
           <View style={s.topRow}>
@@ -149,15 +145,22 @@ export function OpsShell({
 const styles = (c: Record<ColorToken, string>) => ({
   root: { flex: 1, backgroundColor: c.bgApp },
   rootWide: { flexDirection: 'row' as const },
+  // The whole rail scrolls as one, so every item and Sign out stay reachable on short or zoomed windows.
   rail: {
     width: 264,
-    padding: 20,
-    gap: 20,
+    flexGrow: 0,
+    flexShrink: 0,
     backgroundColor: c.surfaceCard,
     borderRightWidth: 1,
     borderRightColor: c.cardEdge,
   },
-  railScroll: { flex: 1 },
+  // Menu on top, profile and Sign out pinned to the bottom when there is room, scrolling when there is not.
+  railContent: {
+    flexGrow: 1,
+    justifyContent: 'space-between' as const,
+    padding: 20,
+    gap: 20,
+  },
   railList: { gap: 18, overflow: 'visible' as const },
   group: { gap: 6, overflow: 'visible' as const },
   groupTitle: {

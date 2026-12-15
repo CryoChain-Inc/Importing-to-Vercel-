@@ -65,13 +65,7 @@ export function DashboardPanel({
     label: string;
     n: number;
   }[] = [
-    {
-      tab: 'payments',
-      params: { state: 'awaiting_payment' },
-      icon: 'banknote',
-      label: 'Awaiting payment',
-      n: awaiting.length,
-    },
+    // "Awaiting payment" and "On the road" live in the stat cards above, so they are not repeated here.
     {
       tab: 'orders',
       params: { stage: 'attention' },
@@ -85,13 +79,6 @@ export function DashboardPanel({
       icon: 'leaf',
       label: 'Waiting for farmers to accept',
       n: farmerWait,
-    },
-    {
-      tab: 'orders',
-      params: { stage: 'moving' },
-      icon: 'truck',
-      label: 'On the road',
-      n: moving.length,
     },
   ];
   const open = todo.reduce((n, t) => n + t.n, 0);
@@ -528,7 +515,7 @@ export function DashboardSkeleton() {
         <View style={s.side}>
           {head}
           <View style={s.panel}>
-            {[0, 1, 2, 3].map((i) => (
+            {[0, 1].map((i) => (
               <View key={i} style={[s.todo, i > 0 && s.rule]}>
                 <Skeleton width={36} height={36} radius={10} />
                 <Skeleton width="55%" height={14} />
